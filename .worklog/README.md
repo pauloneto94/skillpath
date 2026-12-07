@@ -100,6 +100,18 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Kahn's algorithm over the gap, picking among ready skills by (1) how many later steps it unlocks, (2) effort, (3) name. Effort is the level jump, minus one when the person already knows a sibling skill (Vue.js makes React.js cheaper). Each step says what it unlocks and what it builds on.
 - **Why:** depth alone would put every root before any child, even unrelated ones. Unlock count puts shared foundations (JavaScript) first, and effort puts quick wins next, which keeps momentum. The name tie-break makes the order deterministic, so the agent can be compared against it and tests can pin it. Trade-off: effort is a coarse small/medium/large guess, not hours.
 - **Agent's role:** the agent wrote the planner and tests; I checked the order on a realistic full-stack goal in the browser.
+- **Commits:** `63c7e76`
+- **Looking back:**
+
+### D6. A step is done when the profile says so; path changes keep done steps and are logged
+
+- **When:** day 1
+- **Area:** domain logic, data
+- **Context:** progress must say when a step is done, what comes next, and what happens when the path changes (new goal, edited gap, updated profile).
+- **Options considered:** a done flag set only by a button; done derived from the profile level. For changes: rebuild the path from scratch; diff the stored path against a fresh plan and keep history.
+- **Choice:** a step is done when the profile reaches its target level. "Mark as done" raises the level and syncs, and editing the profile has the same effect. `Paths.sync/3` re-plans, replaces open steps, keeps done steps, retires done steps the new goal no longer needs (and brings them back if needed again), reopens a done step when a higher level is now required, and stores a revision with its cause and the diff (added, removed, completed, retired, kept, reordered).
+- **Why:** one source of truth (the profile) means the path and the gap can never disagree. Keeping done work visible after a goal change answers "what happens to my progress?" directly. Revisions make every change explainable on screen. Trade-off: "Mark as done" is self-reported; there is no assessment.
+- **Agent's role:** the agent designed the sync and wrote the tests. Two bugs were caught by the tests before the UI: steps being deleted before their status update, and `change/2` seeing no change because fields were set on the struct first.
 - **Commits:**
 - **Looking back:**
 

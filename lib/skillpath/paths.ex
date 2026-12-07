@@ -1,15 +1,50 @@
 defmodule Skillpath.Paths do
   @moduledoc """
-  Gap analysis and learning paths for a person's goal. The planning
-  itself lives in the pure `Skillpath.Paths.Planner`; this module loads
-  what it needs from the database.
+  Gap analysis, learning paths and progress for a person's goal.
+
+  Planning lives in the pure `Skillpath.Paths.Planner`. This module
+  stores the result as `PathStep` rows so progress has somewhere to live,
+  and records a `Revision` whenever the path changes.
+
+  ## When is a step done?
+
+  When the person's profile reaches the step's target level. Marking a
+  step as done (`complete_step/3`) raises the level in the profile and
+  syncs; editing the profile directly has the same effect. Either way
+  the step moves to `:done`, and the next open step becomes `:active`.
+
+  ## What happens when the path changes?
+
+  `sync/3` re-plans from the current profile and goal, then:
+
+    * open steps are replaced by the new plan (added, removed, reordered)
+    * done steps are kept; a done step the goal no longer needs becomes
+      `:retired`, and comes back if the goal needs it again
+    * a done step whose skill the goal now needs at a higher level is
+      reopened as a new step
+    * the change is recorded as a revision with its cause
   """
+
+  import Ecto.Query
 
   alias Skillpath.Goals
   alias Skillpath.Goals.Goal
-  alias Skillpath.Paths.Planner
+  alias Skillpath.Graph
+  alias Skillpath.Paths.{PathStep, Planner, Revision, Step}
   alias Skillpath.Profiles
   alias Skillpath.Profiles.User
+  alias Skillpath.Repo
+
+  @type path :: %{
+          open: [PathStep.t()],
+          done: [PathStep.t()],
+          retired: [PathStep.t()],
+          next: PathStep.t() | nil,
+          progress: %{done: non_neg_integer(), total: non_neg_integer(), percent: 0..100},
+          revisions: [Revision.t()]
+        }
+
+  ## Gap
 
   @doc "The gap between the person's profile and their goal."
   @spec gap(User.t(), Goal.t() | nil) :: Planner.gap()
@@ -19,17 +54,181 @@ defmodule Skillpath.Paths do
     Planner.gap(Goals.targets(goal), Profiles.skill_levels(user), Goals.excluded_ids(goal))
   end
 
-  @doc "The gap and the learning path that closes it, from one read of the profile."
-  @spec plan(User.t(), Goal.t() | nil) :: %{
-          missing: [Skillpath.Paths.GapItem.t()],
-          covered: [Skillpath.Paths.GapItem.t()],
-          steps: [Skillpath.Paths.Step.t()]
-        }
-  def plan(%User{}, nil), do: %{missing: [], covered: [], steps: []}
+  ## Path
 
-  def plan(%User{} = user, %Goal{} = goal) do
+  @doc "The stored path of a goal, grouped for display, with its revisions newest first."
+  @spec get_path(Goal.t() | nil) :: path()
+  def get_path(nil) do
+    %{open: [], done: [], retired: [], next: nil, progress: progress(0, 0), revisions: []}
+  end
+
+  def get_path(%Goal{id: goal_id}) do
+    steps = PathStep |> where(goal_id: ^goal_id) |> order_by(:position) |> Repo.all()
+    open = Enum.filter(steps, &PathStep.open?/1)
+    done = Enum.filter(steps, &(&1.status == :done))
+
+    %{
+      open: open,
+      done: done,
+      retired: Enum.filter(steps, &(&1.status == :retired)),
+      next: Enum.find(open, &(&1.status == :active)),
+      progress: progress(length(done), length(done) + length(open)),
+      revisions: Revision |> where(goal_id: ^goal_id) |> order_by(desc: :number) |> Repo.all()
+    }
+  end
+
+  @doc """
+  Re-plans the path from the current profile and goal and stores it.
+  Returns the revision recorded for this change, or `nil` when the path
+  did not change.
+  """
+  @spec sync(User.t(), Goal.t(), Revision.cause()) :: {:ok, Revision.t() | nil}
+  def sync(%User{} = user, %Goal{} = goal, cause) do
+    Repo.transact(fn -> do_sync(user, goal, cause) end)
+  end
+
+  @doc """
+  Marks a step as done by raising the skill in the profile to the step's
+  target level, then syncs the path.
+  """
+  @spec complete_step(User.t(), Goal.t(), integer()) ::
+          {:ok, Revision.t() | nil} | {:error, :not_found | Ecto.Changeset.t()}
+  def complete_step(%User{} = user, %Goal{id: goal_id} = goal, skill_id) do
+    Repo.transact(fn ->
+      with %PathStep{} = step <- Repo.get_by(PathStep, goal_id: goal_id, skill_id: skill_id),
+           true <- PathStep.open?(step),
+           {:ok, _} <- Profiles.raise_level(user, skill_id, step.to_level) do
+        do_sync(user, goal, :step_completed)
+      else
+        {:error, %Ecto.Changeset{} = changeset} -> {:error, changeset}
+        _ -> {:error, :not_found}
+      end
+    end)
+  end
+
+  defp do_sync(user, goal, cause) do
     levels = Profiles.skill_levels(user)
-    gap = Planner.gap(Goals.targets(goal), levels, Goals.excluded_ids(goal))
-    Map.put(gap, :steps, Planner.path(gap.missing, levels))
+    targets = Goals.targets(goal)
+    gap = Planner.gap(targets, levels, Goals.excluded_ids(goal))
+    planned = Planner.path(gap.missing, levels)
+    planned_ids = MapSet.new(planned, & &1.skill_id)
+    relevant = relevant_ids(targets)
+    now = DateTime.utc_now(:second)
+
+    stored = PathStep |> where(goal_id: ^goal.id) |> order_by(:position) |> Repo.all()
+    {open, closed} = Enum.split_with(stored, &PathStep.open?/1)
+    {newly_done, still_open} = Enum.split_with(open, &reached?(&1, levels))
+
+    # A closed step the plan needs again (a higher level) is reopened.
+    {reopened, closed} = Enum.split_with(closed, &MapSet.member?(planned_ids, &1.skill_id))
+
+    # Every finished step, as {stored row, previous status, completed_at},
+    # in the order it was finished.
+    finished =
+      (Enum.map(closed, &{&1, &1.status, &1.completed_at}) ++
+         Enum.map(newly_done, &{&1, :open, now}))
+      |> Enum.map(fn {row, was, completed_at} ->
+        status = if MapSet.member?(relevant, row.skill_id), do: :done, else: :retired
+        %{row: row, was: was, status: status, completed_at: completed_at}
+      end)
+      |> Enum.sort_by(&{DateTime.to_unix(&1.completed_at), &1.row.position})
+
+    {kept, retired} = Enum.split_with(finished, &(&1.status == :done))
+
+    delete_ids = Enum.map(still_open ++ reopened, & &1.id)
+    {_, _} = PathStep |> where([s], s.id in ^delete_ids) |> Repo.delete_all()
+
+    # Done steps lead the path in the order they were finished; retired
+    # steps sit outside it.
+    for {step, position} <- Enum.with_index(kept, 1) ++ Enum.map(retired, &{&1, 0}) do
+      step.row
+      |> Ecto.Changeset.change(
+        status: step.status,
+        completed_at: step.completed_at,
+        position: position
+      )
+      |> Repo.update!()
+    end
+
+    insert_planned(goal, planned, length(kept), now)
+
+    old_ids = Enum.map(still_open, & &1.skill_id)
+    new_ids = Enum.map(planned, & &1.skill_id)
+    first? = stored == [] and not Repo.exists?(where(Revision, goal_id: ^goal.id))
+
+    changes = %{
+      added: new_ids -- old_ids,
+      removed: old_ids -- new_ids,
+      completed: Enum.map(newly_done, & &1.skill_id),
+      retired:
+        for(%{status: :retired, was: was} = s <- finished, was != :retired, do: s.row.skill_id),
+      kept_done: for(%{status: :done, was: :done} = s <- finished, do: s.row.skill_id),
+      reordered: common_order(old_ids, new_ids) != common_order(new_ids, old_ids)
+    }
+
+    record_revision(goal, if(first?, do: :created, else: cause), changes, first?)
+  end
+
+  defp insert_planned(goal, planned, offset, now) do
+    rows =
+      planned
+      |> Enum.map(fn %Step{} = step ->
+        %{
+          goal_id: goal.id,
+          skill_id: step.skill_id,
+          position: offset + step.position,
+          from_level: step.from_level,
+          to_level: step.to_level,
+          kind: step.kind,
+          effort: step.effort,
+          status: if(step.position == 1, do: :active, else: :pending),
+          unlocks: step.unlocks,
+          transfer_from: step.transfer_from,
+          reasons: step.reasons,
+          inserted_at: now,
+          updated_at: now
+        }
+      end)
+
+    {_, _} = Repo.insert_all(PathStep, rows)
+    :ok
+  end
+
+  defp record_revision(goal, cause, changes, first?) do
+    changed? =
+      first? or changes.reordered or
+        Enum.any?(
+          [changes.added, changes.removed, changes.completed, changes.retired],
+          &(&1 != [])
+        )
+
+    if changed? do
+      number =
+        (Repo.one(from r in Revision, where: r.goal_id == ^goal.id, select: max(r.number)) || 0) +
+          1
+
+      %Revision{goal_id: goal.id, number: number, cause: cause}
+      |> struct!(changes)
+      |> Repo.insert()
+    else
+      {:ok, nil}
+    end
+  end
+
+  # Skills the goal needs: its targets and everything they build on.
+  defp relevant_ids(targets) do
+    targets
+    |> Enum.flat_map(fn t -> [t.skill_id | Enum.map(Graph.ancestors(t.skill_id), & &1.id)] end)
+    |> MapSet.new()
+  end
+
+  defp reached?(%PathStep{skill_id: id, to_level: to_level}, levels),
+    do: Map.get(levels, id, 0) >= to_level
+
+  # The ids of `a` that are also in `b`, in `a`'s order.
+  defp common_order(a, b), do: Enum.filter(a, &(&1 in b))
+
+  defp progress(done, total) do
+    %{done: done, total: total, percent: if(total == 0, do: 0, else: round(done * 100 / total))}
   end
 end

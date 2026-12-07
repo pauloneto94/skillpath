@@ -25,7 +25,7 @@ defmodule SkillpathWeb.UserLive do
      |> stream_configure(:steps, dom_id: &"step-#{&1.skill_id}")
      |> assign_user(user)
      |> assign_skill_form()
-     |> assign_goal(Goals.get_goal(user))
+     |> assign_goal(Goals.get_goal(user), :profile_changed)
      |> assign_goal_skill_form()}
   end
 
@@ -108,7 +108,7 @@ defmodule SkillpathWeb.UserLive do
          socket
          |> assign(:goal_form, nil)
          |> put_flash(:info, "Goal saved: #{length(Goals.targets(goal))} skills found for it")
-         |> assign_goal(goal)}
+         |> assign_goal(goal, :goal_changed)}
 
       {:error, changeset} ->
         {:noreply, assign(socket, :goal_form, to_form(changeset))}
@@ -119,12 +119,12 @@ defmodule SkillpathWeb.UserLive do
 
   def handle_event("exclude_skill", %{"skill_id" => skill_id}, socket) do
     {:ok, _} = Goals.exclude_skill(socket.assigns.goal, String.to_integer(skill_id))
-    {:noreply, reload_goal(socket)}
+    {:noreply, reload_goal(socket, :gap_edited)}
   end
 
   def handle_event("restore_skill", %{"skill_id" => skill_id}, socket) do
     :ok = Goals.restore_skill(socket.assigns.goal, String.to_integer(skill_id))
-    {:noreply, reload_goal(socket)}
+    {:noreply, reload_goal(socket, :gap_edited)}
   end
 
   def handle_event("add_goal_skill", %{"goal_skill" => params}, socket) do
@@ -133,7 +133,7 @@ defmodule SkillpathWeb.UserLive do
         {:noreply,
          socket
          |> put_flash(:info, "#{skill_name(goal_skill.skill_id)} added to the goal")
-         |> reload_goal()
+         |> reload_goal(:gap_edited)
          |> assign_goal_skill_form()}
 
       {:error, changeset} ->
@@ -141,27 +141,67 @@ defmodule SkillpathWeb.UserLive do
     end
   end
 
+  ## Path
+
+  def handle_event("complete_step", %{"skill_id" => skill_id}, socket) do
+    %{user: user, goal: goal} = socket.assigns
+    skill_id = String.to_integer(skill_id)
+
+    case Paths.complete_step(user, goal, skill_id) do
+      {:ok, _revision} ->
+        socket =
+          socket
+          |> assign_user(Profiles.get_user!(user.id))
+          |> assign_plan()
+
+        {:noreply,
+         put_flash(socket, :info, completion_message(skill_id, socket.assigns.path.next))}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "That step is not open any more")}
+    end
+  end
+
+  defp completion_message(skill_id, nil),
+    do: "#{skill_name(skill_id)} done. The path is complete!"
+
+  defp completion_message(skill_id, next),
+    do: "#{skill_name(skill_id)} done. Next up: #{skill_name(next.skill_id)}"
+
+  ## State
+
   defp reload_user(socket) do
     socket
     |> assign_user(Profiles.get_user!(socket.assigns.user.id))
-    |> assign_gap()
+    |> sync_path(:profile_changed)
   end
 
-  defp reload_goal(socket), do: assign_goal(socket, Goals.get_goal(socket.assigns.user))
+  defp reload_goal(socket, cause) do
+    assign_goal(socket, Goals.get_goal(socket.assigns.user), cause)
+  end
 
-  defp assign_goal(socket, goal) do
+  defp assign_goal(socket, goal, cause) do
     socket
     |> assign(:goal, goal)
     |> assign(:goal_form, nil)
-    |> assign_gap()
+    |> sync_path(cause)
   end
 
   defp assign_goal_form(socket, goal) do
     assign(socket, :goal_form, goal |> Goals.change_goal() |> to_form())
   end
 
-  defp assign_gap(%{assigns: %{goal: goal, user: user}} = socket) do
-    gap = Paths.plan(user, goal)
+  # Re-plans and stores the path after a change, then shows it.
+  defp sync_path(%{assigns: %{goal: nil}} = socket, _cause), do: assign_plan(socket)
+
+  defp sync_path(%{assigns: %{user: user, goal: goal}} = socket, cause) do
+    {:ok, _revision} = Paths.sync(user, goal, cause)
+    assign_plan(socket)
+  end
+
+  defp assign_plan(%{assigns: %{goal: goal, user: user}} = socket) do
+    gap = Paths.gap(user, goal)
+    path = Paths.get_path(goal)
 
     socket
     |> assign(:gap_count, length(gap.missing))
@@ -169,11 +209,9 @@ defmodule SkillpathWeb.UserLive do
     |> assign(:excluded_ids, if(goal, do: Goals.excluded_ids(goal), else: []))
     |> assign(:target_ids, if(goal, do: Enum.map(Goals.targets(goal), & &1.skill_id), else: []))
     |> stream(:gap, gap.missing, reset: true)
-    |> assign(:step_count, length(gap.steps))
-    |> stream(:steps, gap.steps, reset: true)
+    |> assign(:path, path)
+    |> stream(:steps, path.open, reset: true)
   end
-
-  defp assign_gap(socket), do: socket
 
   defp assign_goal_skill_form(socket) do
     form =
@@ -456,18 +494,32 @@ defmodule SkillpathWeb.UserLive do
           <h2 class="text-sm font-medium uppercase tracking-wide text-base-content/60">
             Learning path
           </h2>
-          <p class="text-sm text-base-content/70">{@step_count} steps</p>
+          <p id="progress-summary" class="text-sm text-base-content/70">
+            {@path.progress.done} of {@path.progress.total} steps done
+          </p>
         </div>
 
-        <ol id="path-steps" phx-update="stream" class="relative space-y-3">
-          <li
-            id="path-empty"
-            class="hidden only:block rounded-xl border border-dashed border-base-300 p-6 text-center text-base-content/60"
-          >
-            No steps: the goal is already covered.
-          </li>
-          <.path_step :for={{id, step} <- @streams.steps} id={id} step={step} />
-        </ol>
+        <.progress_card path={@path} />
+
+        <div class="grid gap-6 md:grid-cols-[1fr_18rem]">
+          <div class="space-y-3">
+            <ol :if={@path.done != []} id="done-steps" class="space-y-2">
+              <.done_step :for={step <- @path.done} step={step} />
+            </ol>
+
+            <ol id="path-steps" phx-update="stream" class="space-y-3">
+              <li
+                id="path-empty"
+                class="hidden only:block rounded-xl border border-dashed border-base-300 p-6 text-center text-base-content/60"
+              >
+                No open steps: the goal is covered.
+              </li>
+              <.path_step :for={{id, step} <- @streams.steps} id={id} step={step} />
+            </ol>
+          </div>
+
+          <.revision_log revisions={@path.revisions} retired={@path.retired} />
+        </div>
       </section>
     </Layouts.app>
     """

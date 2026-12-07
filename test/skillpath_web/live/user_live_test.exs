@@ -123,7 +123,7 @@ defmodule SkillpathWeb.UserLiveTest do
       {:ok, _} = Goals.set_goal(user, %{kind: :project, title: "Ship a Next.js app"})
       {:ok, view, _html} = live(conn, ~p"/users/#{user}")
 
-      assert has_element?(view, "#step-#{@javascript}", "Start here")
+      assert has_element?(view, "#step-#{@javascript}", "Next up")
       assert has_element?(view, "#step-#{@javascript}", "Unlocks Node.js, Next.js")
       assert has_element?(view, "#step-#{@next}")
     end
@@ -137,7 +137,45 @@ defmodule SkillpathWeb.UserLiveTest do
       |> render_submit()
 
       refute has_element?(view, "#step-#{@javascript}")
-      assert has_element?(view, "#step-#{@node}", "Start here")
+      assert has_element?(view, "#done-#{@javascript}")
+      assert has_element?(view, "#step-#{@node}", "Next up")
+    end
+  end
+
+  describe "progress" do
+    setup %{user: user} do
+      {:ok, _} = Goals.set_goal(user, %{kind: :project, title: "Ship a Next.js app"})
+      :ok
+    end
+
+    test "marking a step as done moves to the next one", %{conn: conn} = ctx do
+      {:ok, view, _html} = live(conn, ~p"/users/#{ctx.user}")
+      assert has_element?(view, "#next-step", "JavaScript")
+
+      view |> element("#complete-#{@javascript}") |> render_click()
+
+      assert has_element?(view, "#done-#{@javascript}")
+      assert has_element?(view, "#next-step", "Node.js")
+      assert has_element?(view, "#progress-summary", "1 of 3 steps done")
+      assert has_element?(view, "#flash-info", "Next up: Node.js")
+      assert Profiles.skill_levels(ctx.user)[@javascript] == 2
+    end
+
+    test "changing the goal records a revision and keeps done steps", %{conn: conn} = ctx do
+      {:ok, view, _html} = live(conn, ~p"/users/#{ctx.user}")
+      assert has_element?(view, "#revision-1", "Path created")
+
+      view |> element("#complete-#{@javascript}") |> render_click()
+      view |> element("#edit-goal") |> render_click()
+
+      view
+      |> form("#goal-form", goal: %{kind: "stack", title: "Learn React.js"})
+      |> render_submit()
+
+      assert has_element?(view, "#revision-3", "Goal changed")
+      assert has_element?(view, "#revision-3", "Kept as done: JavaScript")
+      assert has_element?(view, "#revision-3", "Removed: Node.js, Next.js")
+      assert has_element?(view, "#done-#{@javascript}")
     end
   end
 end

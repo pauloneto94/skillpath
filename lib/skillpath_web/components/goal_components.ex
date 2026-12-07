@@ -8,7 +8,7 @@ defmodule SkillpathWeb.GoalComponents do
   import SkillpathWeb.CoreComponents, only: [icon: 1]
   import SkillpathWeb.SkillComponents
 
-  alias Skillpath.Paths.{GapItem, Step}
+  alias Skillpath.Paths.GapItem
   alias Skillpath.Profiles.UserSkill
 
   @kind_labels %{role: "Role", project: "Project", stack: "New stack"}
@@ -102,33 +102,63 @@ defmodule SkillpathWeb.GoalComponents do
     """
   end
 
-  attr :id, :string, required: true
-  attr :step, Step, required: true
+  attr :path, :map, required: true
 
-  @doc "A numbered step of the learning path."
+  @doc "Progress bar and what to do next."
+  def progress_card(assigns) do
+    ~H"""
+    <div id="progress" class="space-y-3 rounded-xl border border-base-300 bg-base-100 p-5">
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <p class="text-xs uppercase tracking-wide text-base-content/60">Next up</p>
+          <p id="next-step" class="text-lg font-semibold">
+            {if @path.next, do: skill_name(@path.next.skill_id), else: "Nothing left. Goal reached!"}
+          </p>
+        </div>
+        <p class="text-3xl font-semibold tabular-nums text-primary">{@path.progress.percent}%</p>
+      </div>
+      <div
+        class="h-2 overflow-hidden rounded-full bg-base-300"
+        role="progressbar"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={@path.progress.percent}
+      >
+        <div
+          class="h-full rounded-full bg-primary transition-all duration-500"
+          style={"width: #{@path.progress.percent}%"}
+        />
+      </div>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :step, :map, required: true, doc: "a `Skillpath.Paths.PathStep`"
+
+  @doc "An open step of the learning path. The active step is highlighted."
   def path_step(assigns) do
+    assigns = assign(assigns, :active?, assigns.step.status == :active)
+
     ~H"""
     <li id={@id} class="flex gap-4">
-      <div class="flex flex-col items-center">
-        <span class={[
-          "grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold",
-          if(@step.position == 1,
-            do: "bg-primary text-primary-content",
-            else: "border border-base-300 bg-base-100"
-          )
-        ]}>
-          {@step.position}
-        </span>
-        <span class="mt-1 w-px flex-1 bg-base-300" />
-      </div>
+      <span class={[
+        "grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold",
+        if(@active?,
+          do: "bg-primary text-primary-content",
+          else: "border border-base-300 bg-base-100"
+        )
+      ]}>
+        {@step.position}
+      </span>
       <div class={[
-        "mb-1 flex-1 space-y-2 rounded-xl border bg-base-100 p-4",
-        if(@step.position == 1, do: "border-primary shadow-sm", else: "border-base-300")
+        "flex-1 space-y-2 rounded-xl border bg-base-100 p-4 transition",
+        if(@active?, do: "border-primary shadow-sm", else: "border-base-300")
       ]}>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
             <p class="font-medium">{skill_name(@step.skill_id)}</p>
-            <span :if={@step.position == 1} class="badge badge-primary badge-sm">Start here</span>
+            <span :if={@active?} class="badge badge-primary badge-sm">Next up</span>
             <.effort_badge effort={@step.effort} />
           </div>
           <p class="text-sm text-base-content/70">
@@ -144,17 +174,104 @@ defmodule SkillpathWeb.GoalComponents do
           </li>
           <li :if={@step.transfer_from != []} class="flex gap-2">
             <.icon name="hero-arrows-right-left" class="mt-0.5 size-4 shrink-0 text-success" />
-            <span>Builds on {Enum.map_join(@step.transfer_from, ", ", &skill_name/1)}, which you already know</span>
+            <span>
+              Builds on {Enum.map_join(@step.transfer_from, ", ", &skill_name/1)}, which you already know
+            </span>
           </li>
           <li :for={reason <- @step.reasons} class="flex gap-2">
             <.icon name="hero-flag" class="mt-0.5 size-4 shrink-0" />
             <span>{reason}</span>
           </li>
         </ul>
+        <div class="flex justify-end">
+          <button
+            type="button"
+            id={"complete-#{@step.skill_id}"}
+            phx-click="complete_step"
+            phx-value-skill_id={@step.skill_id}
+            phx-disable-with="Saving..."
+            class={["btn btn-sm", if(@active?, do: "btn-primary", else: "btn-ghost")]}
+          >
+            <.icon name="hero-check" class="size-4" />
+            {if @active?, do: "Mark as done", else: "I already know this"}
+          </button>
+        </div>
       </div>
     </li>
     """
   end
+
+  attr :step, :map, required: true
+
+  @doc "A finished step, shown above the open ones."
+  def done_step(assigns) do
+    ~H"""
+    <li id={"done-#{@step.skill_id}"} class="flex items-center gap-4">
+      <span class="grid size-9 shrink-0 place-items-center rounded-full bg-success text-success-content">
+        <.icon name="hero-check" class="size-5" />
+      </span>
+      <div class="flex flex-1 items-center justify-between rounded-xl border border-base-300 bg-base-100/60 px-4 py-2">
+        <p class="font-medium text-base-content/70 line-through decoration-base-content/30">
+          {skill_name(@step.skill_id)}
+        </p>
+        <p class="text-xs text-base-content/60">Reached {level_label(@step.to_level)}</p>
+      </div>
+    </li>
+    """
+  end
+
+  attr :revisions, :list, required: true
+  attr :retired, :list, required: true
+
+  @doc "How the path changed over time, newest first."
+  def revision_log(assigns) do
+    ~H"""
+    <aside id="revisions" class="h-fit space-y-3 rounded-xl border border-base-300 bg-base-100 p-5">
+      <h3 class="font-medium">Path history</h3>
+      <ol class="space-y-3">
+        <li
+          :for={{revision, index} <- Enum.with_index(@revisions)}
+          id={"revision-#{revision.number}"}
+          class={["space-y-1 text-sm", index > 0 && "opacity-70"]}
+        >
+          <p class="font-medium">
+            #{revision.number} · {cause_label(revision.cause)}
+          </p>
+          <.revision_line icon="hero-plus" label="Added" ids={revision.added} />
+          <.revision_line icon="hero-minus" label="Removed" ids={revision.removed} />
+          <.revision_line icon="hero-check" label="Done" ids={revision.completed} />
+          <.revision_line icon="hero-archive-box" label="No longer needed" ids={revision.retired} />
+          <.revision_line icon="hero-lock-closed" label="Kept as done" ids={revision.kept_done} />
+          <p :if={revision.reordered} class="text-base-content/60">
+            <.icon name="hero-arrows-up-down" class="size-3" /> Remaining steps reordered
+          </p>
+        </li>
+      </ol>
+      <div :if={@retired != []} id="retired" class="space-y-1 border-t border-base-300 pt-3 text-sm">
+        <p class="font-medium">Done earlier, not needed now</p>
+        <p class="text-base-content/60">{Enum.map_join(@retired, ", ", &skill_name(&1.skill_id))}</p>
+      </div>
+    </aside>
+    """
+  end
+
+  attr :icon, :string, required: true
+  attr :label, :string, required: true
+  attr :ids, :list, required: true
+
+  defp revision_line(assigns) do
+    ~H"""
+    <p :if={@ids != []} class="text-base-content/70">
+      <.icon name={@icon} class="size-3" /> {@label}: {Enum.map_join(@ids, ", ", &skill_name/1)}
+    </p>
+    """
+  end
+
+  defp cause_label(:created), do: "Path created"
+  defp cause_label(:goal_changed), do: "Goal changed"
+  defp cause_label(:gap_edited), do: "Gap edited"
+  defp cause_label(:profile_changed), do: "Profile changed"
+  defp cause_label(:step_completed), do: "Step completed"
 
   attr :effort, :atom, required: true
 

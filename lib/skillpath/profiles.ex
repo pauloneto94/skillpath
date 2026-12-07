@@ -63,6 +63,23 @@ defmodule Skillpath.Profiles do
     )
   end
 
+  @doc """
+  Raises a skill to at least `level`, keeping its years. Adds the skill
+  if the user does not have it. Never lowers a level.
+  """
+  @spec raise_level(User.t(), integer(), pos_integer()) ::
+          {:ok, UserSkill.t()} | {:error, Ecto.Changeset.t()}
+  def raise_level(%User{id: user_id} = user, skill_id, level) do
+    case Repo.get_by(UserSkill, user_id: user_id, skill_id: skill_id) do
+      %UserSkill{level: current} = user_skill when current >= level ->
+        {:ok, user_skill}
+
+      existing ->
+        years = if existing, do: existing.years, else: 0
+        put_skill(user, %{skill_id: skill_id, level: level, years: years})
+    end
+  end
+
   @spec remove_skill(User.t(), integer()) :: :ok
   def remove_skill(%User{id: user_id}, skill_id) do
     UserSkill
