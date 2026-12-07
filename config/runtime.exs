@@ -23,6 +23,17 @@ end
 config :skillpath, SkillpathWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+# The agent feature. Without ANTHROPIC_API_KEY every feature still works
+# on graph-based results. LLM_SIMULATE_FAILURE (timeout, http_500,
+# rate_limit, bad_json) forces a failure to show the fallback.
+if config_env() != :test do
+  config :skillpath, Skillpath.LLM.Anthropic,
+    api_key: System.get_env("ANTHROPIC_API_KEY"),
+    model: System.get_env("LLM_MODEL", "claude-opus-5-5")
+
+  config :skillpath, :llm_simulate_failure, System.get_env("LLM_SIMULATE_FAILURE")
+end
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :skillpath, SkillpathWeb.Endpoint,

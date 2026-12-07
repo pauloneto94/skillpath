@@ -11,6 +11,10 @@ config :skillpath,
   ecto_repos: [Skillpath.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+# The language model behind the agent feature (see Skillpath.LLM). The
+# key and model are read from the environment in config/runtime.exs.
+config :skillpath, :llm_adapter, Skillpath.LLM.Anthropic
+
 # Configure the endpoint
 config :skillpath, SkillpathWeb.Endpoint,
   url: [host: "localhost"],

@@ -112,6 +112,18 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** a step is done when the profile reaches its target level. "Mark as done" raises the level and syncs, and editing the profile has the same effect. `Paths.sync/3` re-plans, replaces open steps, keeps done steps, retires done steps the new goal no longer needs (and brings them back if needed again), reopens a done step when a higher level is now required, and stores a revision with its cause and the diff (added, removed, completed, retired, kept, reordered).
 - **Why:** one source of truth (the profile) means the path and the gap can never disagree. Keeping done work visible after a goal change answers "what happens to my progress?" directly. Revisions make every change explainable on screen. Trade-off: "Mark as done" is self-reported; there is no assessment.
 - **Agent's role:** the agent designed the sync and wrote the tests. Two bugs were caught by the tests before the UI: steps being deleted before their status update, and `change/2` seeing no change because fields were set on the struct first.
+- **Commits:** `eb4c63c`
+- **Looking back:**
+
+### D7. The agent proposes, the graph checks, and every call has a graph fallback
+
+- **When:** day 2
+- **Area:** agent feature, error handling
+- **Context:** the agent feature is judged on how it behaves when the LLM fails. It must never block the page or leave a feature without a result.
+- **Options considered:** call the API inline in the LiveView; a GenServer queue; `start_async` with a context that always returns a result. For output: free text parsed with regexes; forced tool use; structured outputs (`output_config.format`).
+- **Choice:** a `Skillpath.LLM` behaviour (`Anthropic` over Req, `Fake` for tests) and a `Skillpath.Coach` context whose functions always return `{:ok, value, :agent}` or `{:ok, value, {:fallback, reason}}`. Two uses: goal text to skills (ids constrained to the graph by a JSON-schema `enum`, then validated again; graph suggestions the agent did not mention are kept) and per-step guidance. The page shows the graph result at once and the agent's answer when `handle_async` gets it, with a badge (AI suggestion / AI unavailable — graph-based result, with the reason) and a retry button. One retry for 429/5xx/529 and dropped connections, none for timeouts. `LLM_SIMULATE_FAILURE` forces a failure for demos. Model from `LLM_MODEL` (default `claude-opus-5-5`), key only from `ANTHROPIC_API_KEY`; server-side refusal fallback enabled.
+- **Why:** the graph is already a complete answer, so the LLM can only improve it; a bad answer degrades to what the app does anyway. Failure reasons are a small fixed set, so the UI can explain each one. Guidance is kept in the LiveView, not stored, because open steps are rebuilt on every sync. Trade-off: agent suggestions are re-applied as a whole, so a failed retry replaces earlier AI suggestions with the graph result (the badge stays truthful).
+- **Agent's role:** the agent designed the contract and wrote the code and tests (Req.Test for HTTP failures, the fake adapter for validation). The default model moved from the plan's Sonnet to Opus 5.5, the current recommended model.
 - **Commits:**
 - **Looking back:**
 

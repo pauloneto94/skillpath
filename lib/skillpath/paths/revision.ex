@@ -13,7 +13,7 @@ defmodule Skillpath.Paths.Revision do
 
   alias Skillpath.Goals.Goal
 
-  @causes ~w(created goal_changed gap_edited profile_changed step_completed)a
+  @causes ~w(created goal_changed gap_edited profile_changed step_completed agent_suggested)a
 
   schema "path_revisions" do
     field :number, :integer
@@ -30,7 +30,13 @@ defmodule Skillpath.Paths.Revision do
     timestamps(type: :utc_datetime, updated_at: false)
   end
 
-  @type cause :: :created | :goal_changed | :gap_edited | :profile_changed | :step_completed
+  @type cause ::
+          :created
+          | :goal_changed
+          | :gap_edited
+          | :profile_changed
+          | :step_completed
+          | :agent_suggested
   @type t :: %__MODULE__{}
 
   @spec causes() :: [cause()]

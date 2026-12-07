@@ -178,4 +178,90 @@ defmodule SkillpathWeb.UserLiveTest do
       assert has_element?(view, "#done-#{@javascript}")
     end
   end
+
+  describe "agent feature" do
+    @react 9
+
+    defp agent_answers(answer) do
+      Application.put_env(:skillpath, Skillpath.LLM.Fake, respond: fn _request -> answer end)
+      on_exit(fn -> Application.delete_env(:skillpath, Skillpath.LLM.Fake) end)
+    end
+
+    defp save_goal(view, title) do
+      view |> element("#set-goal") |> render_click()
+      view |> form("#goal-form", goal: %{kind: "project", title: title}) |> render_submit()
+      render_async(view)
+    end
+
+    test "applies the agent's skills and says they came from the AI", %{conn: conn, user: user} do
+      agent_answers(
+        {:ok,
+         %{
+           "skills" => [
+             %{"skill_id" => @react, "target_level" => 3, "reason" => "Next.js builds on React"},
+             %{"skill_id" => 99_999, "target_level" => 3, "reason" => "Invented"}
+           ]
+         }}
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+      save_goal(view, "Ship a Next.js app")
+
+      assert has_element?(view, "#agent-skills[data-source=agent]", "AI suggestion")
+      assert has_element?(view, "#gap-#{@react}", "Next.js builds on React")
+      assert has_element?(view, "#gap-#{@next}")
+      assert has_element?(view, "#revisions", "AI suggestions applied")
+    end
+
+    test "falls back to the graph result and offers a retry", %{conn: conn, user: user} do
+      agent_answers({:error, :timeout})
+
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+      save_goal(view, "Ship a Next.js app")
+
+      assert has_element?(view, "#agent-skills[data-source=fallback]", "AI unavailable")
+      assert has_element?(view, "#agent-skills-reason", "timed out")
+      assert has_element?(view, "#gap-#{@next}")
+
+      agent_answers({:ok, %{"skills" => [%{"skill_id" => @react, "target_level" => 3}]}})
+      view |> element("#ask-agent") |> render_click()
+      render_async(view)
+
+      assert has_element?(view, "#agent-skills[data-source=agent]")
+      assert has_element?(view, "#gap-#{@react}")
+    end
+
+    test "without an API key the page still works on the graph", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+      save_goal(view, "Ship a Next.js app")
+
+      assert has_element?(view, "#agent-skills-reason", "No API key")
+      assert has_element?(view, "#step-#{@javascript}")
+    end
+
+    test "coaches a step, falling back to graph guidance", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+      save_goal(view, "Ship a Next.js app")
+
+      view |> element("#coach-#{@javascript}") |> render_click()
+      render_async(view)
+
+      assert has_element?(view, "#guidance-#{@javascript}[data-source=fallback]", "JavaScript")
+
+      agent_answers(
+        {:ok,
+         %{
+           "summary" => "Start with the language itself.",
+           "actions" => ["Write ten small functions"],
+           "done_when" => "You can read most JavaScript code."
+         }}
+      )
+
+      view |> element("#coach-#{@javascript}") |> render_click()
+      render_async(view)
+
+      assert has_element?(view, "#guidance-#{@javascript}[data-source=agent]", "AI guidance")
+      assert has_element?(view, "#guidance-#{@javascript}", "Write ten small functions")
+    end
+  end
 end

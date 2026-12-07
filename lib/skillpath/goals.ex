@@ -125,6 +125,11 @@ defmodule Skillpath.Goals do
   @spec targets(Goal.t()) :: [GoalSkill.t()]
   def targets(%Goal{skills: skills}) when is_list(skills), do: Enum.reject(skills, & &1.excluded)
 
+  @doc "Whether the goal's current requirements include suggestions from the agent."
+  @spec agent_suggested?(Goal.t()) :: boolean()
+  def agent_suggested?(%Goal{skills: skills}) when is_list(skills),
+    do: Enum.any?(skills, &(&1.source == :agent))
+
   @doc "Ids of the skills the person removed from the gap."
   @spec excluded_ids(Goal.t()) :: [integer()]
   def excluded_ids(%Goal{skills: skills}) when is_list(skills) do

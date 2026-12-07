@@ -8,6 +8,8 @@ defmodule SkillpathWeb.GoalComponents do
   import SkillpathWeb.CoreComponents, only: [icon: 1]
   import SkillpathWeb.SkillComponents
 
+  alias Skillpath.Coach.Guidance
+  alias Skillpath.LLM
   alias Skillpath.Paths.GapItem
   alias Skillpath.Profiles.UserSkill
 
@@ -102,6 +104,74 @@ defmodule SkillpathWeb.GoalComponents do
     """
   end
 
+  attr :status, :any,
+    required: true,
+    doc: "`:graph`, `:loading`, `:agent` or `{:fallback, reason}`"
+
+  @doc """
+  Where the goal's skills came from: the agent, or the graph when the
+  agent was not asked or could not answer. Offers to ask (again).
+  """
+  def agent_status(assigns) do
+    ~H"""
+    <div
+      id="agent-skills"
+      data-source={source_attr(@status)}
+      class="flex flex-wrap items-center gap-2 rounded-xl border border-base-300 bg-base-100 px-4 py-3 text-sm"
+    >
+      <%= case @status do %>
+        <% :loading -> %>
+          <span class="loading loading-spinner loading-xs text-secondary"></span>
+          <span class="text-base-content/70">Asking the AI which skills this goal needs...</span>
+        <% :agent -> %>
+          <span class="badge badge-secondary badge-soft gap-1">
+            <.icon name="hero-sparkles" class="size-3" /> AI suggestion
+          </span>
+          <span class="text-base-content/70">Checked against the skill graph.</span>
+          <.ask_button id="ask-agent" event="ask_agent" label="Ask again" />
+        <% :graph -> %>
+          <span class="badge badge-ghost gap-1">
+            <.icon name="hero-share" class="size-3" /> Graph-based result
+          </span>
+          <.ask_button id="ask-agent" event="ask_agent" label="Suggest with AI" />
+        <% {:fallback, reason} -> %>
+          <span class="badge badge-warning badge-soft gap-1">
+            <.icon name="hero-exclamation-triangle" class="size-3" />
+            AI unavailable — graph-based result
+          </span>
+          <span id="agent-skills-reason" class="text-base-content/60">
+            {LLM.describe_error(reason)}.
+          </span>
+          <.ask_button id="ask-agent" event="ask_agent" label="Retry with AI" />
+      <% end %>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :event, :string, required: true
+  attr :label, :string, required: true
+  attr :rest, :global
+
+  defp ask_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      phx-click={@event}
+      class="btn btn-ghost btn-xs ml-auto text-secondary"
+      {@rest}
+    >
+      <.icon name="hero-sparkles" class="size-3" /> {@label}
+    </button>
+    """
+  end
+
+  defp source_attr(:agent), do: "agent"
+  defp source_attr({:fallback, _reason}), do: "fallback"
+  defp source_attr(:loading), do: "loading"
+  defp source_attr(_status), do: "graph"
+
   attr :path, :map, required: true
 
   @doc "Progress bar and what to do next."
@@ -135,6 +205,10 @@ defmodule SkillpathWeb.GoalComponents do
 
   attr :id, :string, required: true
   attr :step, :map, required: true, doc: "a `Skillpath.Paths.PathStep`"
+
+  attr :guidance, :any,
+    default: nil,
+    doc: "`nil`, `:loading`, or `{%Guidance{}, :agent | {:fallback, reason}}`"
 
   @doc "An open step of the learning path. The active step is highlighted."
   def path_step(assigns) do
@@ -183,7 +257,15 @@ defmodule SkillpathWeb.GoalComponents do
             <span>{reason}</span>
           </li>
         </ul>
-        <div class="flex justify-end">
+        <.step_guidance skill_id={@step.skill_id} guidance={@guidance} />
+        <div class="flex flex-wrap justify-end gap-2">
+          <.ask_button
+            :if={@guidance == nil}
+            id={"coach-#{@step.skill_id}"}
+            event="guide_step"
+            label="Coach me"
+            phx-value-skill_id={@step.skill_id}
+          />
           <button
             type="button"
             id={"complete-#{@step.skill_id}"}
@@ -198,6 +280,66 @@ defmodule SkillpathWeb.GoalComponents do
         </div>
       </div>
     </li>
+    """
+  end
+
+  attr :skill_id, :integer, required: true
+  attr :guidance, :any, required: true
+
+  defp step_guidance(%{guidance: nil} = assigns), do: ~H""
+
+  defp step_guidance(%{guidance: :loading} = assigns) do
+    ~H"""
+    <p id={"guidance-#{@skill_id}"} class="flex items-center gap-2 text-sm text-base-content/70">
+      <span class="loading loading-dots loading-xs text-secondary"></span> The coach is thinking...
+    </p>
+    """
+  end
+
+  defp step_guidance(%{guidance: {%Guidance{} = guidance, source}} = assigns) do
+    assigns = assign(assigns, advice: guidance, source: source)
+
+    ~H"""
+    <div
+      id={"guidance-#{@skill_id}"}
+      data-source={source_attr(@source)}
+      class={[
+        "space-y-2 rounded-lg border p-3 text-sm",
+        if(@source == :agent,
+          do: "border-secondary/30 bg-secondary/5",
+          else: "border-warning/30 bg-warning/5"
+        )
+      ]}
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <%= if @source == :agent do %>
+          <span class="badge badge-secondary badge-soft badge-sm gap-1">
+            <.icon name="hero-sparkles" class="size-3" /> AI guidance
+          </span>
+        <% else %>
+          <span class="badge badge-warning badge-soft badge-sm gap-1">
+            <.icon name="hero-exclamation-triangle" class="size-3" />
+            AI unavailable — graph-based guidance
+          </span>
+          <span class="text-xs text-base-content/60">
+            {LLM.describe_error(elem(@source, 1))}.
+          </span>
+          <.ask_button
+            id={"coach-#{@skill_id}"}
+            event="guide_step"
+            label="Retry with AI"
+            phx-value-skill_id={@skill_id}
+          />
+        <% end %>
+      </div>
+      <p>{@advice.summary}</p>
+      <ul class="list-disc space-y-1 pl-5 text-base-content/80">
+        <li :for={action <- @advice.actions}>{action}</li>
+      </ul>
+      <p class="text-base-content/70">
+        <span class="font-medium">Done when:</span> {@advice.done_when}
+      </p>
+    </div>
     """
   end
 
@@ -272,6 +414,7 @@ defmodule SkillpathWeb.GoalComponents do
   defp cause_label(:gap_edited), do: "Gap edited"
   defp cause_label(:profile_changed), do: "Profile changed"
   defp cause_label(:step_completed), do: "Step completed"
+  defp cause_label(:agent_suggested), do: "AI suggestions applied"
 
   attr :effort, :atom, required: true
 

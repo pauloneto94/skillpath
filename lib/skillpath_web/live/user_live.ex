@@ -3,10 +3,16 @@ defmodule SkillpathWeb.UserLive do
   One person's page: their skill profile, their goal and the gap
   between the two. Any change to the profile or the goal recalculates
   the gap.
+
+  The agent feature runs in the background (`start_async/3`): the page
+  shows the graph-based result at once, and the agent's answer, or the
+  reason there is none, when it arrives.
   """
 
   use SkillpathWeb, :live_view
 
+  alias Skillpath.Coach
+  alias Skillpath.Coach.Guidance
   alias Skillpath.Goals
   alias Skillpath.Goals.{Catalog, Goal, GoalSkill}
   alias Skillpath.Paths
@@ -21,11 +27,13 @@ defmodule SkillpathWeb.UserLive do
      socket
      |> assign(:page_title, user.name)
      |> assign(:editing_profile?, false)
+     |> assign(:guidance, %{})
      |> stream_configure(:gap, dom_id: &"gap-#{&1.skill_id}")
      |> stream_configure(:steps, dom_id: &"step-#{&1.skill_id}")
      |> assign_user(user)
      |> assign_skill_form()
      |> assign_goal(Goals.get_goal(user), :profile_changed)
+     |> assign_agent_status()
      |> assign_goal_skill_form()}
   end
 
@@ -108,10 +116,32 @@ defmodule SkillpathWeb.UserLive do
          socket
          |> assign(:goal_form, nil)
          |> put_flash(:info, "Goal saved: #{length(Goals.targets(goal))} skills found for it")
-         |> assign_goal(goal, :goal_changed)}
+         |> assign_goal(goal, :goal_changed)
+         |> ask_agent_for_skills()}
 
       {:error, changeset} ->
         {:noreply, assign(socket, :goal_form, to_form(changeset))}
+    end
+  end
+
+  ## Agent
+
+  def handle_event("ask_agent", _params, socket), do: {:noreply, ask_agent_for_skills(socket)}
+
+  def handle_event("guide_step", %{"skill_id" => skill_id}, socket) do
+    skill_id = String.to_integer(skill_id)
+
+    case open_step(socket, skill_id) do
+      nil ->
+        {:noreply, socket}
+
+      step ->
+        levels = Map.new(socket.assigns.user.skills, &{&1.skill_id, &1.level})
+
+        {:noreply,
+         socket
+         |> put_guidance(skill_id, :loading)
+         |> start_async({:guidance, skill_id}, fn -> Coach.guide_step(step, levels) end)}
     end
   end
 
@@ -161,6 +191,86 @@ defmodule SkillpathWeb.UserLive do
         {:noreply, put_flash(socket, :error, "That step is not open any more")}
     end
   end
+
+  ## Agent results
+
+  @impl true
+  def handle_async(:agent_skills, {:ok, {asked, {:ok, suggestions, source}}}, socket) do
+    %{goal: goal} = socket.assigns
+
+    # An answer for a goal that has changed since it was asked is stale.
+    if same_goal?(asked, goal) do
+      {:ok, goal} = Goals.apply_suggestions(goal, suggestions)
+
+      {:noreply,
+       socket
+       |> assign(:goal, goal)
+       |> assign(:agent_skills, source)
+       |> sync_path(:agent_suggested)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_async(:agent_skills, {:exit, _reason}, socket) do
+    {:noreply, assign(socket, :agent_skills, {:fallback, :crashed})}
+  end
+
+  def handle_async({:guidance, skill_id}, {:ok, {:ok, guidance, source}}, socket) do
+    {:noreply, put_guidance(socket, skill_id, {guidance, source})}
+  end
+
+  def handle_async({:guidance, skill_id}, {:exit, _reason}, socket) do
+    value =
+      case open_step(socket, skill_id) do
+        nil -> nil
+        step -> {Guidance.from_graph(step), {:fallback, :crashed}}
+      end
+
+    {:noreply, put_guidance(socket, skill_id, value)}
+  end
+
+  defp ask_agent_for_skills(%{assigns: %{goal: %Goal{} = goal}} = socket) do
+    socket
+    |> assign(:agent_skills, :loading)
+    |> start_async(:agent_skills, fn -> {goal, Coach.suggest_skills(goal)} end)
+  end
+
+  defp ask_agent_for_skills(socket), do: socket
+
+  defp same_goal?(%Goal{id: id, title: title, description: text}, %Goal{
+         id: id,
+         title: title,
+         description: text
+       }),
+       do: true
+
+  defp same_goal?(_asked, _current), do: false
+
+  defp assign_agent_status(%{assigns: %{goal: %Goal{} = goal}} = socket) do
+    assign(socket, :agent_skills, if(Goals.agent_suggested?(goal), do: :agent, else: :graph))
+  end
+
+  defp assign_agent_status(socket), do: assign(socket, :agent_skills, :graph)
+
+  # Guidance is shown inside a streamed step, so the step is streamed
+  # again for the change to appear.
+  defp put_guidance(socket, skill_id, value) do
+    guidance =
+      if value,
+        do: Map.put(socket.assigns.guidance, skill_id, value),
+        else: Map.delete(socket.assigns.guidance, skill_id)
+
+    socket = assign(socket, :guidance, guidance)
+
+    case open_step(socket, skill_id) do
+      nil -> socket
+      step -> stream_insert(socket, :steps, step)
+    end
+  end
+
+  defp open_step(socket, skill_id),
+    do: Enum.find(socket.assigns.path.open, &(&1.skill_id == skill_id))
 
   defp completion_message(skill_id, nil),
     do: "#{skill_name(skill_id)} done. The path is complete!"
@@ -427,6 +537,8 @@ defmodule SkillpathWeb.UserLive do
           </p>
         </div>
 
+        <.agent_status status={@agent_skills} />
+
         <div class="grid gap-6 md:grid-cols-[1fr_18rem]">
           <ul
             id="gap-items"
@@ -514,7 +626,12 @@ defmodule SkillpathWeb.UserLive do
               >
                 No open steps: the goal is covered.
               </li>
-              <.path_step :for={{id, step} <- @streams.steps} id={id} step={step} />
+              <.path_step
+                :for={{id, step} <- @streams.steps}
+                id={id}
+                step={step}
+                guidance={@guidance[step.skill_id]}
+              />
             </ol>
           </div>
 

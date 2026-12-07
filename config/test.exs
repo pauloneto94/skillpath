@@ -36,3 +36,12 @@ config :phoenix_live_view,
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# Tests never reach the real API: the agent feature uses the fake adapter,
+# and the Anthropic adapter's own tests go through Req.Test.
+config :skillpath, :llm_adapter, Skillpath.LLM.Fake
+
+config :skillpath, Skillpath.LLM.Anthropic,
+  api_key: "test-key",
+  retry_delay_ms: 0,
+  req_options: [plug: {Req.Test, Skillpath.LLM.Anthropic}]
