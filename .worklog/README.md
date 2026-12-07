@@ -52,7 +52,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Elixir.
 - **Why:** handling LLM failures is part of the score, and OTP gives that idiomatically (supervised tasks, timeouts, tagged tuples). LiveView gives a reactive UI for the demo without a separate front end. Short compile times fit the deadline. Trade-off: a dynamic language, so tests have to carry more of the correctness load.
 - **Agent's role:** I asked the agent to read the challenge and compare both stacks for this task; it recommended Elixir and I agreed.
-- **Commits:**
+- **Commits:** `26d11ec`
 - **Looking back:**
 
 ### D2. Phoenix LiveView with SQLite, one app, no separate API
@@ -64,6 +64,18 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** LiveView UI on SQLite (`ecto_sqlite3`), generated with `mix phx.new --database sqlite3`.
 - **Why:** LiveView keeps all code in Elixir and makes progress changes visible live. SQLite means no database server to install, so a judge can run it with `mix setup && mix phx.server`. Trade-off: no concurrent-writer story, which a single-user demo does not need.
 - **Agent's role:** the agent proposed the stack in a written plan (`docs/PLAN.md`); I reviewed and approved it before any code.
+- **Commits:** `26d11ec`
+- **Looking back:**
+
+### D3. Keep the skill graph in memory, not in a database table
+
+- **When:** day 1
+- **Area:** data, architecture
+- **Context:** gap analysis and path ordering walk the graph (ancestors, siblings) on every recalculation. The graph is read-only and has 100 nodes.
+- **Options considered:** a `skills` table with Ecto queries (recursive CTEs for ancestors); an in-memory struct loaded from `priv/skills.json` at startup.
+- **Choice:** a `Skillpath.Graph` struct with pure functions, loaded once into `:persistent_term`. Database rows store only skill ids. A parent counts as a prerequisite of its children.
+- **Why:** pure functions are trivial to test with small hand-built graphs, and lookups cost nothing. `:persistent_term` fits data that is written once and read everywhere. Trade-off: no foreign keys from user data to skills, so ids are validated in changesets instead. The file lists some children before their parents and treats them fine; an unknown parent makes the skill a root.
+- **Agent's role:** the agent wrote the module and tests; I checked the edge cases it found in the real file (Jira before Project Management).
 - **Commits:**
 - **Looking back:**
 

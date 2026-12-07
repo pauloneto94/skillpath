@@ -7,6 +7,8 @@ defmodule Skillpath.Application do
 
   @impl true
   def start(_type, _args) do
+    :ok = Skillpath.Graph.load!()
+
     children = [
       SkillpathWeb.Telemetry,
       Skillpath.Repo,

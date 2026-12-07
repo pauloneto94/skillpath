@@ -43,3 +43,6 @@ npm-debug.log
 # Secrets and local env
 .env
 .env.*
+
+# Local agent tooling state (contains machine paths)
+/.claude-flow/
