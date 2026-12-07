@@ -39,7 +39,7 @@ The first command should list the commits for that decision. The second should s
 | Interface (API, CLI, UI, other) | UI (Phoenix LiveView) |
 | Coding agent(s) and model(s) | Claude Code (Fable 5.2 for planning, Opus 5.5 for building) |
 | LLM used in the agent feature | Claude via the Anthropic Messages API (model set by `LLM_MODEL`) |
-| Extensions built, if any | Planned: installable PWA |
+| Extensions built, if any | Installable PWA (D8) |
 
 ## Decisions
 
@@ -136,9 +136,11 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** a PWA. `manifest.webmanifest` and `sw.js` are served from the root (scope `/`). The service worker fetches static files network-first and keeps a copy, and answers page requests without a connection with a short offline page; it never caches LiveView pages or data. Icons are drawn by `mix skillpath.icons` in pure Elixir (signed distance functions, PNG written by hand), so no image tool or design asset is needed. On phones and touch screens every control is at least 44px tall. LiveView's own "Attempting to reconnect" banner covers a dropped connection.
 - **Why:** it keeps all logic in Elixir and adds one small JS file the browser requires. Network-first keeps dev live reload and new deploys correct; caching LiveView HTML would show stale data with a dead socket. Trade-off: no offline use of the app itself, only an honest offline page.
 - **Agent's role:** the agent wrote the files and tests and checked the page at 375px (no horizontal scroll, tap sizes). That check also found that `<.button class=...>` dropped the `btn` classes, which left three full-width buttons unstyled; fixed in the same commit. Installation and the offline page were checked in desktop Chrome.
-- **Commits:**
+- **Commits:** `819bba6`
 - **Looking back:**
 
 ## Anything else
 
-Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
+- **Known limitations:** "Mark as done" is self-reported, with no check of what was learned. Effort per step is a small/medium/large guess. There are no accounts: anyone with the URL can edit any person. The installed app has no offline mode beyond an offline page.
+- **Next:** a verification question from the agent before a step counts as done; a JSON API that mirrors the UI; effort estimates from the agent, checked against the graph.
+- **Agent files:** `AGENTS.md` (with `CLAUDE.md` pointing to it), `.claude/launch.json`, and redacted session logs in `agent-logs/`, exported with `mix skillpath.session_log`.
