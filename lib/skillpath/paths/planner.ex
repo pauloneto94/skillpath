@@ -15,12 +15,28 @@ defmodule Skillpath.Paths.Planner do
 
   A skill is in the gap when the person's current level is below the
   level required.
+
+  ## Path
+
+  The path orders the missing skills so that every skill comes after
+  the missing ancestors it depends on (a topological order of the graph
+  restricted to the gap). Among the skills that are ready at each point,
+  it picks:
+
+    1. the one that unlocks the most later steps (foundations first),
+    2. then the smallest effort (quick wins keep momentum),
+    3. then by name, so the order is stable.
+
+  Effort is the level jump, minus one when the person already knows a
+  sibling skill in the graph (knowing Vue.js makes React.js cheaper).
   """
 
   alias Skillpath.Graph
-  alias Skillpath.Paths.GapItem
+  alias Skillpath.Paths.{GapItem, Step}
 
   @prerequisite_level 2
+  # A sibling known at least this well counts as transferable experience.
+  @transfer_level 2
 
   @type target :: %{
           required(:skill_id) => pos_integer(),
@@ -90,6 +106,95 @@ defmodule Skillpath.Paths.Planner do
 
         Map.update(acc, ancestor.id, item, &merge(&1, item))
     end
+  end
+
+  @doc """
+  Orders the `missing` items of a gap into a learning path.
+  `levels` is the person's `%{skill_id => level}`.
+  """
+  @spec path([GapItem.t()], levels(), Graph.t()) :: [Step.t()]
+  def path(missing, levels, graph \\ Graph.current()) do
+    ids = MapSet.new(missing, & &1.skill_id)
+
+    blockers =
+      Map.new(missing, fn item ->
+        missing_ancestors =
+          item.skill_id
+          |> Graph.ancestors(graph)
+          |> Enum.map(& &1.id)
+          |> Enum.filter(&MapSet.member?(ids, &1))
+
+        {item.skill_id, MapSet.new(missing_ancestors)}
+      end)
+
+    unlocks =
+      Map.new(ids, fn id ->
+        {id, for({other, deps} <- blockers, MapSet.member?(deps, id), do: other) |> Enum.sort()}
+      end)
+
+    steps = Map.new(missing, &{&1.skill_id, build_step(&1, unlocks, levels, graph)})
+
+    blockers
+    |> topological_order(&priority(Map.fetch!(steps, &1), graph))
+    |> Enum.with_index(1)
+    |> Enum.map(fn {id, position} ->
+      %Step{} = step = Map.fetch!(steps, id)
+      %Step{step | position: position}
+    end)
+  end
+
+  # Kahn's algorithm: repeatedly take the best skill with no missing
+  # ancestor left, until every skill is placed. The graph is a forest,
+  # so there is always a ready skill.
+  defp topological_order(blockers, priority, acc \\ [])
+
+  defp topological_order(blockers, _priority, acc) when map_size(blockers) == 0,
+    do: Enum.reverse(acc)
+
+  defp topological_order(blockers, priority, acc) do
+    next =
+      blockers
+      |> Enum.filter(fn {_id, deps} -> MapSet.size(deps) == 0 end)
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.min_by(priority)
+
+    blockers
+    |> Map.delete(next)
+    |> Map.new(fn {id, deps} -> {id, MapSet.delete(deps, next)} end)
+    |> topological_order(priority, [next | acc])
+  end
+
+  defp build_step(%GapItem{} = item, unlocks, levels, graph) do
+    transfer_from =
+      for sibling <- Graph.siblings(item.skill_id, graph),
+          Map.get(levels, sibling.id, 0) >= @transfer_level,
+          do: sibling.id
+
+    jump = item.target_level - item.current_level
+    points = max(jump - if(transfer_from == [], do: 0, else: 1), 1)
+
+    %Step{
+      skill_id: item.skill_id,
+      position: 0,
+      from_level: item.current_level,
+      to_level: item.target_level,
+      kind: item.kind,
+      effort: effort(points),
+      unlocks: Map.fetch!(unlocks, item.skill_id),
+      transfer_from: transfer_from,
+      reasons: item.reasons
+    }
+  end
+
+  defp effort(1), do: :small
+  defp effort(2), do: :medium
+  defp effort(_), do: :large
+
+  @effort_rank %{small: 1, medium: 2, large: 3}
+
+  defp priority(%Step{} = step, graph) do
+    {-length(step.unlocks), @effort_rank[step.effort],
+     String.downcase(Graph.get!(step.skill_id, graph).name)}
   end
 
   # Two requirements for the same skill: a target beats a prerequisite,

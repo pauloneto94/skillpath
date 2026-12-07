@@ -114,4 +114,30 @@ defmodule SkillpathWeb.UserLiveTest do
       refute has_element?(view, "#gap-#{@javascript}")
     end
   end
+
+  describe "learning path" do
+    test "orders steps with prerequisites first and marks where to start", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, _} = Goals.set_goal(user, %{kind: :project, title: "Ship a Next.js app"})
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+
+      assert has_element?(view, "#step-#{@javascript}", "Start here")
+      assert has_element?(view, "#step-#{@javascript}", "Unlocks Node.js, Next.js")
+      assert has_element?(view, "#step-#{@next}")
+    end
+
+    test "the path follows profile changes", %{conn: conn, user: user} do
+      {:ok, _} = Goals.set_goal(user, %{kind: :project, title: "Ship a Next.js app"})
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+
+      view
+      |> form("#add-skill-form", user_skill: %{skill_id: @javascript, level: 4, years: 3})
+      |> render_submit()
+
+      refute has_element?(view, "#step-#{@javascript}")
+      assert has_element?(view, "#step-#{@node}", "Start here")
+    end
+  end
 end

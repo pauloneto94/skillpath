@@ -18,4 +18,18 @@ defmodule Skillpath.Paths do
   def gap(%User{} = user, %Goal{} = goal) do
     Planner.gap(Goals.targets(goal), Profiles.skill_levels(user), Goals.excluded_ids(goal))
   end
+
+  @doc "The gap and the learning path that closes it, from one read of the profile."
+  @spec plan(User.t(), Goal.t() | nil) :: %{
+          missing: [Skillpath.Paths.GapItem.t()],
+          covered: [Skillpath.Paths.GapItem.t()],
+          steps: [Skillpath.Paths.Step.t()]
+        }
+  def plan(%User{}, nil), do: %{missing: [], covered: [], steps: []}
+
+  def plan(%User{} = user, %Goal{} = goal) do
+    levels = Profiles.skill_levels(user)
+    gap = Planner.gap(Goals.targets(goal), levels, Goals.excluded_ids(goal))
+    Map.put(gap, :steps, Planner.path(gap.missing, levels))
+  end
 end

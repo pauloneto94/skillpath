@@ -88,6 +88,18 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** `goal_skills` stores requirements with a `source` (catalog, text, agent, manual) and an `excluded` flag. The gap is computed on read by the pure `Planner.gap/4`: unmet targets pull in their graph ancestors as prerequisites at Basic (2); a skill is missing while the current level is below the required one. Graph-only suggestions come from a small role catalog (`priv/roles.json`) plus skills named in the text.
 - **Why:** recalculating suggestions only replaces derived rows, so manual additions and removals survive a goal change. A computed gap can never go stale when the profile changes. Removing a prerequisite stores an excluded row of its own, and the walk continues past it (removing Node.js still keeps JavaScript). Trade-off: prerequisite level is a fixed rule, not per edge, because the graph has no edge weights.
 - **Agent's role:** the agent proposed the source/excluded model and the planner rules; I kept system fields (`source`, `excluded`) out of `cast` so a form cannot forge them.
+- **Commits:** `65d73c1`
+- **Looking back:**
+
+### D5. Order the path topologically, foundations first, then quick wins
+
+- **When:** day 1
+- **Area:** domain logic
+- **Context:** the missing skills must become an ordered path. The graph only says which skill depends on which; it has no notion of cost.
+- **Options considered:** sort by graph depth; a plain topological sort; a topological sort with a priority among the skills that are ready at each point.
+- **Choice:** Kahn's algorithm over the gap, picking among ready skills by (1) how many later steps it unlocks, (2) effort, (3) name. Effort is the level jump, minus one when the person already knows a sibling skill (Vue.js makes React.js cheaper). Each step says what it unlocks and what it builds on.
+- **Why:** depth alone would put every root before any child, even unrelated ones. Unlock count puts shared foundations (JavaScript) first, and effort puts quick wins next, which keeps momentum. The name tie-break makes the order deterministic, so the agent can be compared against it and tests can pin it. Trade-off: effort is a coarse small/medium/large guess, not hours.
+- **Agent's role:** the agent wrote the planner and tests; I checked the order on a realistic full-stack goal in the browser.
 - **Commits:**
 - **Looking back:**
 

@@ -22,6 +22,7 @@ defmodule SkillpathWeb.UserLive do
      |> assign(:page_title, user.name)
      |> assign(:editing_profile?, false)
      |> stream_configure(:gap, dom_id: &"gap-#{&1.skill_id}")
+     |> stream_configure(:steps, dom_id: &"step-#{&1.skill_id}")
      |> assign_user(user)
      |> assign_skill_form()
      |> assign_goal(Goals.get_goal(user))
@@ -160,7 +161,7 @@ defmodule SkillpathWeb.UserLive do
   end
 
   defp assign_gap(%{assigns: %{goal: goal, user: user}} = socket) do
-    gap = Paths.gap(user, goal)
+    gap = Paths.plan(user, goal)
 
     socket
     |> assign(:gap_count, length(gap.missing))
@@ -168,6 +169,8 @@ defmodule SkillpathWeb.UserLive do
     |> assign(:excluded_ids, if(goal, do: Goals.excluded_ids(goal), else: []))
     |> assign(:target_ids, if(goal, do: Enum.map(Goals.targets(goal), & &1.skill_id), else: []))
     |> stream(:gap, gap.missing, reset: true)
+    |> assign(:step_count, length(gap.steps))
+    |> stream(:steps, gap.steps, reset: true)
   end
 
   defp assign_gap(socket), do: socket
@@ -447,6 +450,24 @@ defmodule SkillpathWeb.UserLive do
             </div>
           </div>
         </div>
+      </section>
+      <section :if={@goal} id="path" class="space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 class="text-sm font-medium uppercase tracking-wide text-base-content/60">
+            Learning path
+          </h2>
+          <p class="text-sm text-base-content/70">{@step_count} steps</p>
+        </div>
+
+        <ol id="path-steps" phx-update="stream" class="relative space-y-3">
+          <li
+            id="path-empty"
+            class="hidden only:block rounded-xl border border-dashed border-base-300 p-6 text-center text-base-content/60"
+          >
+            No steps: the goal is already covered.
+          </li>
+          <.path_step :for={{id, step} <- @streams.steps} id={id} step={step} />
+        </ol>
       </section>
     </Layouts.app>
     """
