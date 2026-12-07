@@ -17,7 +17,8 @@ defmodule SkillpathWeb.Router do
   scope "/", SkillpathWeb do
     pipe_through :browser
 
-    get "/", PageController, :home
+    live "/", UserIndexLive, :index
+    live "/users/:id", UserLive, :show
   end
 
   # Other scopes may use custom stacks.
