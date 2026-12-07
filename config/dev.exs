@@ -15,8 +15,15 @@ config :skillpath, Skillpath.Repo,
 # to bundle .js and .css sources.
 config :skillpath, SkillpathWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
-  # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
-  http: [ip: {127, 0, 0, 1}],
+  # Set PHX_IP=0.0.0.0 to open it to your local network (to try the PWA
+  # on a phone).
+  http: [
+    ip:
+      case :inet.parse_address(String.to_charlist(System.get_env("PHX_IP", "127.0.0.1"))) do
+        {:ok, ip} -> ip
+        {:error, _} -> {127, 0, 0, 1}
+      end
+  ],
   check_origin: false,
   code_reloader: true,
   debug_errors: true,

@@ -46,6 +46,12 @@ liveSocket.connect()
 // >> liveSocket.disableLatencySim()
 window.liveSocket = liveSocket
 
+// Installable app (PWA): the service worker keeps static files for offline
+// use and shows an offline page; it never caches LiveView pages.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js"))
+}
+
 // The lines below enable quality of life phoenix_live_reload
 // development features:
 //

@@ -127,6 +127,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** `8138da9`
 - **Looking back:**
 
+### D8. Ship the app as an installable PWA, not a native app
+
+- **When:** day 2
+- **Area:** delivery, UI
+- **Context:** the app should be usable on a phone and installable, but the assigned stack is Elixir: a Swift, Kotlin, React Native or Flutter client would leave it.
+- **Options considered:** a native or cross-platform client over a JSON API; a responsive site only; a PWA (manifest, service worker, icons) on top of the LiveView app.
+- **Choice:** a PWA. `manifest.webmanifest` and `sw.js` are served from the root (scope `/`). The service worker fetches static files network-first and keeps a copy, and answers page requests without a connection with a short offline page; it never caches LiveView pages or data. Icons are drawn by `mix skillpath.icons` in pure Elixir (signed distance functions, PNG written by hand), so no image tool or design asset is needed. On phones and touch screens every control is at least 44px tall. LiveView's own "Attempting to reconnect" banner covers a dropped connection.
+- **Why:** it keeps all logic in Elixir and adds one small JS file the browser requires. Network-first keeps dev live reload and new deploys correct; caching LiveView HTML would show stale data with a dead socket. Trade-off: no offline use of the app itself, only an honest offline page.
+- **Agent's role:** the agent wrote the files and tests and checked the page at 375px (no horizontal scroll, tap sizes). That check also found that `<.button class=...>` dropped the `btn` classes, which left three full-width buttons unstyled; fixed in the same commit. Installation and the offline page were checked in desktop Chrome.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

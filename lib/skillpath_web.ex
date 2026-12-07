@@ -17,7 +17,10 @@ defmodule SkillpathWeb do
   those modules here.
   """
 
-  def static_paths, do: ~w(assets fonts images favicon.ico robots.txt)
+  # manifest.webmanifest and sw.js are served from the root, so the
+  # service worker's scope is the whole app.
+  def static_paths,
+    do: ~w(assets fonts images icons favicon.ico robots.txt manifest.webmanifest sw.js)
 
   def router do
     quote do

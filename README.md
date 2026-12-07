@@ -35,6 +35,16 @@ export ANTHROPIC_API_KEY=...   # never commit this
 | `LLM_MODEL` | `claude-opus-5-5` | Which Claude model to call. |
 | `LLM_SIMULATE_FAILURE` | unset | `timeout`, `http_500`, `rate_limit` or `bad_json`: every call fails that way, to show the fallback. |
 
+### Install it (PWA)
+
+Skillpath is an installable web app. In Chrome or Edge, use the install icon in the address bar. On a phone, use "Add to Home Screen". To try it from a phone on the same network, start the server on all interfaces and open your machine's address:
+
+```bash
+PHX_IP=0.0.0.0 mix phx.server
+```
+
+Browsers only install from `localhost` or HTTPS, so a phone over the local network may only offer a shortcut. Without a connection, the installed app shows an offline page; it never shows stale data. The icons are drawn by `mix skillpath.icons`.
+
 ## What you can do on screen
 
 Open a person from the list. One page holds everything:

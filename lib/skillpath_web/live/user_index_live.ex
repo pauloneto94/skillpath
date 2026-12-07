@@ -85,7 +85,7 @@ defmodule SkillpathWeb.UserIndexLive do
               label="Years of experience"
               min="0"
             />
-            <.button variant="primary" class="w-full" phx-disable-with="Creating...">
+            <.button class="btn btn-primary w-full" phx-disable-with="Creating...">
               Create profile
             </.button>
           </.form>

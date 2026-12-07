@@ -352,7 +352,7 @@ defmodule SkillpathWeb.UserLive do
     <Layouts.app flash={@flash}>
       <.link
         navigate={~p"/"}
-        class="inline-flex items-center gap-1 text-sm text-base-content/60 hover:text-primary"
+        class="inline-flex min-h-11 items-center gap-1 text-sm text-base-content/60 hover:text-primary sm:min-h-0"
       >
         <.icon name="hero-arrow-left" class="size-4" /> People
       </.link>
@@ -462,7 +462,7 @@ defmodule SkillpathWeb.UserLive do
                 options={level_options()}
               />
               <.input field={@skill_form[:years]} type="number" label="Years using it" min="0" />
-              <.button variant="primary" class="w-full" phx-disable-with="Adding...">
+              <.button class="btn btn-primary w-full" phx-disable-with="Adding...">
                 Add skill
               </.button>
             </.form>
@@ -569,7 +569,7 @@ defmodule SkillpathWeb.UserLive do
                   label="Level needed"
                   options={level_options()}
                 />
-                <.button variant="primary" class="w-full">Add to goal</.button>
+                <.button class="btn btn-primary w-full">Add to goal</.button>
               </.form>
             </div>
 
