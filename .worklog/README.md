@@ -124,7 +124,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** a `Skillpath.LLM` behaviour (`Anthropic` over Req, `Fake` for tests) and a `Skillpath.Coach` context whose functions always return `{:ok, value, :agent}` or `{:ok, value, {:fallback, reason}}`. Two uses: goal text to skills (ids constrained to the graph by a JSON-schema `enum`, then validated again; graph suggestions the agent did not mention are kept) and per-step guidance. The page shows the graph result at once and the agent's answer when `handle_async` gets it, with a badge (AI suggestion / AI unavailable — graph-based result, with the reason) and a retry button. One retry for 429/5xx/529 and dropped connections, none for timeouts. `LLM_SIMULATE_FAILURE` forces a failure for demos. Model from `LLM_MODEL` (default `claude-opus-5-5`), key only from `ANTHROPIC_API_KEY`; server-side refusal fallback enabled.
 - **Why:** the graph is already a complete answer, so the LLM can only improve it; a bad answer degrades to what the app does anyway. Failure reasons are a small fixed set, so the UI can explain each one. Guidance is kept in the LiveView, not stored, because open steps are rebuilt on every sync. Trade-off: agent suggestions are re-applied as a whole, so a failed retry replaces earlier AI suggestions with the graph result (the badge stays truthful).
 - **Agent's role:** the agent designed the contract and wrote the code and tests (Req.Test for HTTP failures, the fake adapter for validation). The default model moved from the plan's Sonnet to Opus 5.5, the current recommended model.
-- **Commits:**
+- **Commits:** `8138da9`
 - **Looking back:**
 
 ## Anything else

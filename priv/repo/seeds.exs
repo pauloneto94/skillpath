@@ -1,11 +1,10 @@
-# Script for populating the database. You can run it as:
+# Demo data: fictional people with profiles, goals and some progress.
 #
 #     mix run priv/repo/seeds.exs
 #
-# Inside the script, you can read and write to any of your
-# repositories directly:
-#
-#     Skillpath.Repo.insert!(%Skillpath.SomeSchema{})
-#
-# We recommend using the bang functions (`insert!`, `update!`
-# and so on) as they will fail if something goes wrong.
+# Does nothing when the database already has users.
+
+case Skillpath.Demo.seed!() do
+  {:ok, count} -> IO.puts("Created #{count} demo people.")
+  :skipped -> IO.puts("Users already exist; demo data skipped.")
+end

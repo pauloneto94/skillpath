@@ -46,3 +46,5 @@ npm-debug.log
 
 # Local agent tooling state (contains machine paths)
 /.claude-flow/
+/.claude/proven-config.json
+/.claude/.proven-config-version
