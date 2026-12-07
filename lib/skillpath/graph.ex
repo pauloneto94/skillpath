@@ -85,6 +85,17 @@ defmodule Skillpath.Graph do
   @spec get!(Skill.id(), t()) :: Skill.t()
   def get!(id, graph \\ current()), do: Map.fetch!(graph.skills, id)
 
+  @doc "Finds a skill by its exact name, ignoring case."
+  @spec fetch_by_name(String.t(), t()) :: {:ok, Skill.t()} | :error
+  def fetch_by_name(name, graph \\ current()) do
+    needle = String.downcase(name)
+
+    case Enum.find(Map.values(graph.skills), &(String.downcase(&1.name) == needle)) do
+      nil -> :error
+      skill -> {:ok, skill}
+    end
+  end
+
   @spec member?(term(), t()) :: boolean()
   def member?(id, graph \\ current()), do: Map.has_key?(graph.skills, id)
 

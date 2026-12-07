@@ -87,6 +87,7 @@ defmodule SkillpathWeb do
       # Core UI components
       import SkillpathWeb.CoreComponents
       import SkillpathWeb.SkillComponents
+      import SkillpathWeb.GoalComponents
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS

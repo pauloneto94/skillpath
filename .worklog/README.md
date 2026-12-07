@@ -76,6 +76,18 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** a `Skillpath.Graph` struct with pure functions, loaded once into `:persistent_term`. Database rows store only skill ids. A parent counts as a prerequisite of its children.
 - **Why:** pure functions are trivial to test with small hand-built graphs, and lookups cost nothing. `:persistent_term` fits data that is written once and read everywhere. Trade-off: no foreign keys from user data to skills, so ids are validated in changesets instead. The file lists some children before their parents and treats them fine; an unknown parent makes the skill a root.
 - **Agent's role:** the agent wrote the module and tests; I checked the edge cases it found in the real file (Jira before Project Management).
+- **Commits:** `abc4dfc`
+- **Looking back:**
+
+### D4. Derive the gap from the graph, and keep the person's edits separate from suggestions
+
+- **When:** day 1
+- **Area:** data, domain logic
+- **Context:** the gap must start from the skill graph, and the person must be able to add and remove skills. A goal can be a role, a project or a stack, written as free text, and it changes over time.
+- **Options considered:** store the computed gap as rows; store only requirements and compute the gap on every read. For edits: overwrite suggestions in place; keep a `source` per requirement and an `excluded` flag.
+- **Choice:** `goal_skills` stores requirements with a `source` (catalog, text, agent, manual) and an `excluded` flag. The gap is computed on read by the pure `Planner.gap/4`: unmet targets pull in their graph ancestors as prerequisites at Basic (2); a skill is missing while the current level is below the required one. Graph-only suggestions come from a small role catalog (`priv/roles.json`) plus skills named in the text.
+- **Why:** recalculating suggestions only replaces derived rows, so manual additions and removals survive a goal change. A computed gap can never go stale when the profile changes. Removing a prerequisite stores an excluded row of its own, and the walk continues past it (removing Node.js still keeps JavaScript). Trade-off: prerequisite level is a fixed rule, not per edge, because the graph has no edge weights.
+- **Agent's role:** the agent proposed the source/excluded model and the planner rules; I kept system fields (`source`, `excluded`) out of `cast` so a form cannot forge them.
 - **Commits:**
 - **Looking back:**
 

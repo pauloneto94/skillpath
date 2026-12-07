@@ -1,11 +1,15 @@
 defmodule SkillpathWeb.UserLive do
   @moduledoc """
-  One person's page: their skill profile. Goal, gap and learning path
-  are added to this page in later steps.
+  One person's page: their skill profile, their goal and the gap
+  between the two. Any change to the profile or the goal recalculates
+  the gap.
   """
 
   use SkillpathWeb, :live_view
 
+  alias Skillpath.Goals
+  alias Skillpath.Goals.{Catalog, Goal, GoalSkill}
+  alias Skillpath.Paths
   alias Skillpath.Profiles
   alias Skillpath.Profiles.UserSkill
 
@@ -17,8 +21,11 @@ defmodule SkillpathWeb.UserLive do
      socket
      |> assign(:page_title, user.name)
      |> assign(:editing_profile?, false)
+     |> stream_configure(:gap, dom_id: &"gap-#{&1.skill_id}")
      |> assign_user(user)
-     |> assign_skill_form()}
+     |> assign_skill_form()
+     |> assign_goal(Goals.get_goal(user))
+     |> assign_goal_skill_form()}
   end
 
   ## Profile
@@ -83,7 +90,96 @@ defmodule SkillpathWeb.UserLive do
     {:noreply, reload_user(socket)}
   end
 
-  defp reload_user(socket), do: assign_user(socket, Profiles.get_user!(socket.assigns.user.id))
+  ## Goal
+
+  def handle_event("edit_goal", _params, socket) do
+    {:noreply, assign_goal_form(socket, socket.assigns.goal || %Goal{kind: :role})}
+  end
+
+  def handle_event("cancel_goal", _params, socket) do
+    {:noreply, assign(socket, :goal_form, nil)}
+  end
+
+  def handle_event("save_goal", %{"goal" => params}, socket) do
+    case Goals.set_goal(socket.assigns.user, params) do
+      {:ok, goal} ->
+        {:noreply,
+         socket
+         |> assign(:goal_form, nil)
+         |> put_flash(:info, "Goal saved: #{length(Goals.targets(goal))} skills found for it")
+         |> assign_goal(goal)}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, :goal_form, to_form(changeset))}
+    end
+  end
+
+  ## Gap
+
+  def handle_event("exclude_skill", %{"skill_id" => skill_id}, socket) do
+    {:ok, _} = Goals.exclude_skill(socket.assigns.goal, String.to_integer(skill_id))
+    {:noreply, reload_goal(socket)}
+  end
+
+  def handle_event("restore_skill", %{"skill_id" => skill_id}, socket) do
+    :ok = Goals.restore_skill(socket.assigns.goal, String.to_integer(skill_id))
+    {:noreply, reload_goal(socket)}
+  end
+
+  def handle_event("add_goal_skill", %{"goal_skill" => params}, socket) do
+    case Goals.add_skill(socket.assigns.goal, params) do
+      {:ok, goal_skill} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "#{skill_name(goal_skill.skill_id)} added to the goal")
+         |> reload_goal()
+         |> assign_goal_skill_form()}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, :goal_skill_form, to_form(changeset))}
+    end
+  end
+
+  defp reload_user(socket) do
+    socket
+    |> assign_user(Profiles.get_user!(socket.assigns.user.id))
+    |> assign_gap()
+  end
+
+  defp reload_goal(socket), do: assign_goal(socket, Goals.get_goal(socket.assigns.user))
+
+  defp assign_goal(socket, goal) do
+    socket
+    |> assign(:goal, goal)
+    |> assign(:goal_form, nil)
+    |> assign_gap()
+  end
+
+  defp assign_goal_form(socket, goal) do
+    assign(socket, :goal_form, goal |> Goals.change_goal() |> to_form())
+  end
+
+  defp assign_gap(%{assigns: %{goal: goal, user: user}} = socket) do
+    gap = Paths.gap(user, goal)
+
+    socket
+    |> assign(:gap_count, length(gap.missing))
+    |> assign(:covered, gap.covered)
+    |> assign(:excluded_ids, if(goal, do: Goals.excluded_ids(goal), else: []))
+    |> assign(:target_ids, if(goal, do: Enum.map(Goals.targets(goal), & &1.skill_id), else: []))
+    |> stream(:gap, gap.missing, reset: true)
+  end
+
+  defp assign_gap(socket), do: socket
+
+  defp assign_goal_skill_form(socket) do
+    form =
+      %GoalSkill{source: :manual}
+      |> Ecto.Changeset.change(target_level: 3)
+      |> to_form()
+
+    assign(socket, :goal_skill_form, form)
+  end
 
   defp assign_user(socket, user) do
     socket
@@ -219,6 +315,136 @@ defmodule SkillpathWeb.UserLive do
                 Add skill
               </.button>
             </.form>
+          </div>
+        </div>
+      </section>
+
+      <section id="goal" class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-medium uppercase tracking-wide text-base-content/60">Your goal</h2>
+          <.button :if={@goal && !@goal_form} id="edit-goal" phx-click="edit_goal">
+            <.icon name="hero-pencil-square" class="size-4" /> Change goal
+          </.button>
+        </div>
+
+        <div
+          :if={!@goal && !@goal_form}
+          class="rounded-xl border border-dashed border-base-300 p-6 text-center space-y-3"
+        >
+          <p class="text-base-content/70">
+            No goal yet. A role, a project or a new stack you want to learn.
+          </p>
+          <.button id="set-goal" variant="primary" phx-click="edit_goal">Set a goal</.button>
+        </div>
+
+        <div :if={@goal && !@goal_form} class="rounded-xl border border-base-300 bg-base-100 p-5">
+          <.goal_summary goal={@goal} />
+        </div>
+
+        <.form
+          :if={@goal_form}
+          for={@goal_form}
+          id="goal-form"
+          phx-submit="save_goal"
+          class="grid gap-x-4 rounded-xl border border-base-300 bg-base-100 p-5 sm:grid-cols-[12rem_1fr]"
+        >
+          <.input field={@goal_form[:kind]} type="select" label="Kind" options={kind_options()} />
+          <.input
+            field={@goal_form[:title]}
+            label="Goal"
+            placeholder="DevOps engineer, a Next.js shop, learn Go..."
+            list="role-names"
+            required
+          />
+          <datalist id="role-names">
+            <option :for={name <- Catalog.names()} value={name} />
+          </datalist>
+          <div class="sm:col-span-2">
+            <.input
+              field={@goal_form[:description]}
+              type="textarea"
+              label="Describe it in your own words (optional)"
+              placeholder="What you want to build or where you want to work, and anything you already know you need."
+            />
+          </div>
+          <div class="flex gap-2 sm:col-span-2">
+            <.button variant="primary" phx-disable-with="Finding skills...">Save goal</.button>
+            <.button type="button" phx-click="cancel_goal">Cancel</.button>
+          </div>
+        </.form>
+      </section>
+
+      <section :if={@goal} id="gap" class="space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 class="text-sm font-medium uppercase tracking-wide text-base-content/60">
+            Gap analysis
+          </h2>
+          <p id="gap-summary" class="text-sm text-base-content/70">
+            {@gap_count} {if @gap_count == 1, do: "skill", else: "skills"} to learn · {length(
+              @covered
+            )} already covered
+          </p>
+        </div>
+
+        <div class="grid gap-6 md:grid-cols-[1fr_18rem]">
+          <ul
+            id="gap-items"
+            phx-update="stream"
+            class="divide-y divide-base-300 rounded-xl border border-base-300 bg-base-100"
+          >
+            <li id="gap-empty" class="hidden only:block p-6 text-center text-base-content/60">
+              Nothing missing. Your profile already covers this goal.
+            </li>
+            <.gap_row :for={{id, item} <- @streams.gap} id={id} item={item} />
+          </ul>
+
+          <div class="space-y-6">
+            <div class="rounded-xl border border-base-300 bg-base-100 p-5">
+              <h3 class="mb-3 font-medium">Add a skill to the goal</h3>
+              <.form for={@goal_skill_form} id="add-goal-skill-form" phx-submit="add_goal_skill">
+                <.input
+                  field={@goal_skill_form[:skill_id]}
+                  type="select"
+                  label="Skill"
+                  prompt="Choose a skill"
+                  options={grouped_options(@target_ids)}
+                  required
+                />
+                <.input
+                  field={@goal_skill_form[:target_level]}
+                  type="select"
+                  label="Level needed"
+                  options={level_options()}
+                />
+                <.button variant="primary" class="w-full">Add to goal</.button>
+              </.form>
+            </div>
+
+            <div :if={@covered != []} id="covered" class="space-y-2">
+              <h3 class="text-sm font-medium">Already covered</h3>
+              <div class="flex flex-wrap gap-2">
+                <span :for={item <- @covered} class="badge badge-success badge-soft gap-1">
+                  <.icon name="hero-check" class="size-3" /> {skill_name(item.skill_id)}
+                </span>
+              </div>
+            </div>
+
+            <div :if={@excluded_ids != []} id="excluded" class="space-y-2">
+              <h3 class="text-sm font-medium">Removed by you</h3>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  :for={id <- @excluded_ids}
+                  type="button"
+                  id={"restore-#{id}"}
+                  phx-click="restore_skill"
+                  phx-value-skill_id={id}
+                  class="badge badge-ghost gap-1 hover:badge-primary"
+                  title="Put it back in the gap"
+                >
+                  <.icon name="hero-arrow-uturn-left" class="size-3" /> {skill_name(id)}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>

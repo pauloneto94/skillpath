@@ -4,10 +4,14 @@ defmodule SkillpathWeb.UserLiveTest do
   import Phoenix.LiveViewTest
   import Skillpath.ProfilesFixtures
 
-  alias Skillpath.Profiles
+  alias Skillpath.{Goals, Profiles}
 
   @php 1
   @laravel 4
+  @javascript 7
+  @node 33
+  @next 113
+  @docker 13
 
   setup do
     %{user: user_fixture(%{name: "Ann"})}
@@ -56,5 +60,58 @@ defmodule SkillpathWeb.UserLiveTest do
 
     assert has_element?(view, "#profile h1", "Ann")
     assert Profiles.get_user!(user.id).years_experience == 7
+  end
+
+  describe "goal and gap" do
+    test "setting a goal shows the gap with graph prerequisites", %{conn: conn, user: user} do
+      with_skills(user, %{@javascript => 4})
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+
+      view |> element("#set-goal") |> render_click()
+
+      view
+      |> form("#goal-form", goal: %{kind: "project", title: "Ship a Next.js app"})
+      |> render_submit()
+
+      assert has_element?(view, "#goal-title", "Ship a Next.js app")
+      assert has_element?(view, "#gap-#{@next}", "Next.js")
+      assert has_element?(view, "#gap-#{@node}", "Prerequisite")
+      refute has_element?(view, "#gap-#{@javascript}")
+    end
+
+    test "removing and restoring a skill in the gap", %{conn: conn, user: user} do
+      {:ok, _} = Goals.set_goal(user, %{kind: :project, title: "Ship a Next.js app"})
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+
+      view |> element("#exclude-#{@node}") |> render_click()
+      refute has_element?(view, "#gap-#{@node}")
+      assert has_element?(view, "#restore-#{@node}")
+
+      view |> element("#restore-#{@node}") |> render_click()
+      assert has_element?(view, "#gap-#{@node}")
+    end
+
+    test "adding a skill to the goal", %{conn: conn, user: user} do
+      {:ok, _} = Goals.set_goal(user, %{kind: :project, title: "Ship a Next.js app"})
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+
+      view
+      |> form("#add-goal-skill-form", goal_skill: %{skill_id: @docker, target_level: 3})
+      |> render_submit()
+
+      assert has_element?(view, "#gap-#{@docker}", "Added by you")
+    end
+
+    test "adding a skill to the profile updates the gap", %{conn: conn, user: user} do
+      {:ok, _} = Goals.set_goal(user, %{kind: :project, title: "Ship a Next.js app"})
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+      assert has_element?(view, "#gap-#{@javascript}")
+
+      view
+      |> form("#add-skill-form", user_skill: %{skill_id: @javascript, level: 4, years: 3})
+      |> render_submit()
+
+      refute has_element?(view, "#gap-#{@javascript}")
+    end
   end
 end
