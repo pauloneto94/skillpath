@@ -56,7 +56,7 @@ Browsers only install from `localhost` or HTTPS, so a phone over the local netwo
 
 ## What you can do on screen
 
-Open a person from the list. One page holds everything:
+Open a person from the list. The page has three tabs: **Journey** (the next step, the map and the rest of the path), **My skills** and **Goal**.
 
 1. **Skill profile:** skills with a level (1 Beginner to 5 Expert) and years, plus experience and headline. You can add a skill, remove it or change its level.
 2. **Goal and gap analysis:** a goal is a role, a project or a stack, written as free text.

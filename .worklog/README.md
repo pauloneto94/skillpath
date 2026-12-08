@@ -184,7 +184,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** three tabs on one LiveView, kept in the URL (`?tab=skills`, `?tab=goal`): **Journey** (the next step as a large card with "Prove it" and "Coach me", the map, later steps as compact rows that open on click, done steps, history), **My skills** and **Goal** (goal and gap editing). A header shows the person, the goal and a progress ring. The people list shows each person's goal and progress.
 - **Why:** the page should answer "what do I do now?" first, and editing is occasional. Tabs are hidden panels rather than separate renders, so streams keep their items and every element keeps its id; no test had to change. The row toggles use `JS` commands, which LiveView keeps across server updates. Trade-off: the gap and the path are no longer side by side.
 - **Agent's role:** the agent reviewed the old page in the browser, proposed two layouts (the user chose tabs), built it and checked it at desktop and phone widths. On the phone the map moves below the steps so the next step stays near the top.
-- **Commits:**
+- **Commits:** `3939051`
 - **Looking back:**
 
 ## Anything else
