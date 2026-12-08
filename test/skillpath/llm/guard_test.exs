@@ -68,6 +68,27 @@ defmodule Skillpath.LLM.GuardTest do
     assert Guard.status(:no_such_guard) == nil
   end
 
+  test "a stray message does not take the guard down", %{guard: guard} do
+    call(guard, {:error, :unavailable})
+    pid = GenServer.whereis(guard)
+    send(pid, :unexpected)
+
+    assert %{failures: 1} = Guard.snapshot(guard)
+    assert GenServer.whereis(guard) == pid
+  end
+
+  @tag :capture_log
+  test "an adapter that throws or answers out of contract still gets a tagged error",
+       %{guard: guard} do
+    assert {:error, :invalid_json} = call_with(guard, fn _ -> :what end)
+    assert {:error, :crashed} = call_with(guard, fn _ -> throw(:boom) end)
+    assert {:error, :crashed} = call_with(guard, fn _ -> exit(:boom) end)
+    assert %{stats: %{fallback: 3}} = Guard.snapshot(guard)
+  end
+
+  defp call_with(guard, respond),
+    do: LLM.complete(@request, guard: guard, adapter: Fake, respond: respond)
+
   test "fault names come from a fixed list" do
     assert Guard.fault_named("timeout") == {:ok, :timeout}
     assert Guard.fault_named("none") == {:ok, nil}

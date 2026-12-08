@@ -55,10 +55,9 @@ defmodule Skillpath.Coach do
     with {:ok, answer} <-
            LLM.complete(skills_request(goal, graph), llm_opts(opts, "Suggest skills")),
          {:ok, entries} <- fetch_list(answer, "skills"),
-         [_ | _] = suggestions <- valid_suggestions(entries, graph) do
+         {:ok, suggestions} <- valid_suggestions(entries, graph) do
       {:ok, merge(suggestions, from_graph), :agent}
     else
-      [] -> fallback(from_graph, :no_valid_skills)
       {:error, reason} -> fallback(from_graph, reason)
     end
   end
@@ -118,16 +117,16 @@ defmodule Skillpath.Coach do
 
   # Structured outputs already constrain ids and levels; this check is
   # what makes a misbehaving model harmless anyway.
+  # Unknown ids and levels outside 1–5 are dropped; nothing left is an error.
   defp valid_suggestions(entries, graph) do
-    valid =
-      entries
-      |> Enum.flat_map(&to_suggestion(&1, graph))
-      |> Enum.uniq_by(& &1.skill_id)
-      |> Enum.take(@max_skills)
-
-    dropped = length(entries) - length(valid)
-    if dropped > 0, do: Logger.info("Coach dropped #{dropped} invalid skill suggestion(s)")
-    valid
+    entries
+    |> Enum.flat_map(&to_suggestion(&1, graph))
+    |> Enum.uniq_by(& &1.skill_id)
+    |> Enum.take(@max_skills)
+    |> case do
+      [] -> {:error, :no_valid_skills}
+      valid -> {:ok, valid}
+    end
   end
 
   defp to_suggestion(%{"skill_id" => id, "target_level" => level} = entry, graph)
@@ -345,7 +344,7 @@ defmodule Skillpath.Coach do
       Key points: #{Enum.join(challenge.key_points, "; ")}
 
       <answer>
-      #{answer}
+      #{untag(answer)}
       </answer>
       """,
       schema: %{
@@ -361,6 +360,9 @@ defmodule Skillpath.Coach do
       }
     }
   end
+
+  # The answer cannot close its own tag and write outside it.
+  defp untag(answer), do: String.replace(answer, ~r{</?\s*answer\s*>}i, "")
 
   defp known_skills(levels, graph) do
     known =

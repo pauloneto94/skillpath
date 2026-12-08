@@ -10,7 +10,7 @@ An optional agent (Claude) suggests skills from the goal's free text, coaches ea
 
 ### Highlights
 
-- **Prove it:** progress is earned, not clicked. The agent writes a scenario question at the step's target level and grades the answer 0–100; thresholds in code decide pass, partial credit or not yet.
+- **Prove it:** progress is earned, not clicked. The agent writes a scenario question at the step's target level and grades the answer 0–100; thresholds in code decide pass, partial credit or not yet. Without the AI, the graph grades too, but it can only give partial credit.
 - **Agent health dock:** a circuit breaker opens after repeated failures, so the app answers from the graph at once instead of waiting on a failing API. In development you can inject a timeout, a 5xx, a rate limit or bad JSON and watch the fallback take over live.
 - **Metro map:** the path drawn as a metro line, laid out in pure Elixir and rendered as SVG, no JS.
 
@@ -66,9 +66,7 @@ Open a person from the list. The page has three tabs: **Journey** (the next step
 4. **Progress:** **Prove it** on a step asks a question; a passing answer raises the skill in the profile and the next step becomes active. A partial answer raises it one level and keeps the step open. Every check is stored with its score and who graded it (the AI or the graph). "Mark as done" is still there, behind a confirmation.
    - Changing the goal, the gap or the profile re-plans the path. Done steps are kept, or marked "not needed now".
    - The **Path history** panel explains each change: what was added, removed, done, retired or reordered, and why.
-5. **Agent feature:** after a goal is saved, the AI suggests skills in the background, and "Coach me" on a step writes a short lesson: key ideas with examples (code for programming skills), a walkthrough, common mistakes and a practice task. The lesson is saved, so "Open lesson" brings it back at once, and "New lesson" asks for another. A badge always says where a result came from:
-   - **AI suggestion / AI guidance:** the agent answered, and its skill ids were checked against the graph.
-   - **AI unavailable — graph-based result:** the call failed or the answer could not be trusted. The badge gives the reason and a **Retry with AI** button.
+5. **Agent feature:** the AI suggests skills for a goal, writes a lesson for a step ("Coach me"), and writes and grades the **Prove it** check. Each result carries a badge that says whether the AI or the graph produced it, and why the AI did not. See [The agent, and when it fails](#the-agent-and-when-it-fails).
 6. **Agent health:** the dock in the bottom corner shows the circuit breaker (closed, open, half-open), the recent agent calls with how each ended and how long it took, and in development buttons to inject faults.
 
 ## How it is built
@@ -85,19 +83,36 @@ Open a person from the list. The page has three tabs: **Journey** (the next step
 | `Skillpath.Paths.MapLayout` | Pure geometry for the metro map. |
 | `SkillpathWeb.UserLive` | The person's page. Agent calls run with `start_async`, so the page never waits on the LLM. |
 
-### When the LLM fails
+## The agent, and when it fails
+
+Every agent call lives in one module, `Skillpath.Coach`. A call is one request to Claude with a JSON schema (structured outputs). Elixir decodes the answer and validates it before anything uses it. Each function returns `{:ok, value, :agent}` or `{:ok, value, {:fallback, reason}}`, so the page never handles an error: it gets a usable result and where it came from. The LiveView runs the calls with `start_async`, so the page stays responsive while the model works.
+
+| Feature | What the agent does | What the app checks | Fallback from the graph |
+|---|---|---|---|
+| Skills for a goal (after the goal is saved) | Reads the goal's free text and suggests skills, each with a level and a reason. | Skill ids must exist in the graph, levels must be 1–5, at most 12. The graph's own suggestions are kept, so the agent adds and re-weighs but never removes. | Roles from the catalog, skills named in the text, and their prerequisites. |
+| **Coach me** (a lesson for a step) | Writes a lesson that builds on the person's skills: key ideas with examples (code for programming skills), a walkthrough, common mistakes, an exercise and a finish line. | It needs an overview, at least two key ideas, an exercise and a finish line. Text is clipped. The lesson is saved: **Open lesson** shows it again without a call, and **New lesson** asks for another. | What the step builds on and unlocks, its sub-skills, and an exercise and plan for the target level. |
+| **Prove it**: the question | Writes a scenario question at the target level, with two to four hidden key points and a hint. | A question plus two to four key points. | A question for the target level. The key points are the skill, its sub-skills and words the level calls for. |
+| **Prove it**: the grade | Scores the answer 0–100 with feedback. The answer goes to the model inside tags, as data, not as instructions. | The score must be an integer from 0 to 100. The model does not decide the outcome: thresholds in code do (70 passes, 40 is partial). | Coverage of the key points and the length of the answer, capped below a pass: without the AI, a check gives partial credit at most. The feedback says it checks coverage, not correctness. |
+
+On screen, an AI result says **AI suggestion**, **AI guidance** or **AI question / AI grade**. A fallback shows the graph result with the reason in plain words (for example "The request timed out"). Skills and lessons also get a **Retry with AI** button.
 
 | Failure | What happens |
 |---|---|
 | No key | The graph result is shown, with "No API key is set". |
-| Timeout | No retry. The graph result is shown. |
+| Timeout (30 s, 90 s for a lesson) | No retry. The graph result is shown. |
 | 429, 5xx, 529, dropped connection | One retry (it honours a short `retry-after`), then the graph result. |
 | Other 4xx | No retry. The graph result is shown. |
 | Refusal, cut-off or empty answer | The graph result is shown. |
 | Invalid JSON, missing fields | The graph result is shown. |
 | Skill ids that are not in the graph | They are dropped. If none are left, the graph result is shown. |
-| Exception in the adapter or the task | The graph result is shown. |
-| Three service failures in a row | The circuit breaker opens: for 20 s calls skip the API and the graph answers at once. Then one probe call decides whether it closes. |
+| Exception in the adapter or the task | `LLM.complete/2` never raises: an exception, throw or exit becomes `{:error, :crashed}`, and an answer outside the contract becomes `{:error, :invalid_json}`. Every `start_async` has an exit clause. The graph result is shown. |
+| Three service failures in a row (timeout, 5xx, 429, network, crash) | The circuit breaker opens: for 20 s, calls skip the API and the graph answers at once. Then one probe call decides whether it closes. A bad answer (invalid JSON, wrong fields) does not count, because the service is up. |
+
+### See it fail
+
+- **No key:** start the server without `ANTHROPIC_API_KEY`. Every feature still works, on the graph.
+- **Live:** open the agent health dock (bottom corner) and pick a fault under **Inject a fault**: Timeout, HTTP 5xx, Rate limit or Bad JSON. The next agent call fails that way, and the fallback badge names the reason. After three service failures, the dock shows "Circuit open" and calls are skipped. **Reset** closes the breaker.
+- **From the start:** `LLM_SIMULATE_FAILURE=timeout mix phx.server`. The other values are `http_500`, `rate_limit` and `bad_json`.
 
 Design decisions and their trade-offs are logged in [`.worklog/README.md`](.worklog/README.md).
 

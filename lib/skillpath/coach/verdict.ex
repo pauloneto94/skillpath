@@ -67,8 +67,9 @@ defmodule Skillpath.Coach.Verdict do
   @doc """
   The graph-based check, used when the agent cannot grade: how many key
   points the answer mentions, and whether it is long enough to explain
-  anything. It cannot judge whether the answer is right, and its
-  feedback says so.
+  anything. It cannot judge whether the answer is right, so it never
+  passes a step: its best outcome is partial credit, and its feedback
+  says why.
   """
   @spec from_graph(Challenge.t(), String.t()) :: t()
   def from_graph(%Challenge{key_points: points}, answer) do
@@ -80,13 +81,16 @@ defmodule Skillpath.Coach.Verdict do
     length_factor = min(words / (@min_words * 3), 1.0)
     score = round(coverage * 75 + length_factor * 25)
     score = if words < @min_words, do: min(score, @partial - 1), else: score
+    # Naming the key points is not the same as knowing them.
+    score = min(score, @pass - 1)
 
     %__MODULE__{
       score: score,
       outcome: outcome(score),
       feedback:
         "The AI could not grade this, so the graph checked it: your answer mentions " <>
-          "#{length(found)} of #{length(points)} key points. This checks coverage, not correctness.",
+          "#{length(found)} of #{length(points)} key points. This checks coverage, not correctness, " <>
+          "so it gives partial credit at most: only the AI can pass a step.",
       strengths: Enum.map(found, &"Mentions #{&1}"),
       gaps: Enum.map(missing, &"Does not mention #{&1}")
     }

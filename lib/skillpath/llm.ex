@@ -119,7 +119,7 @@ defmodule Skillpath.LLM do
 
   # The guard is a convenience: if it is down, calls go out unguarded.
   defp check(guard) do
-    with :ok <- Guard.check(guard), do: {:ok, Guard.fault(guard)}
+    Guard.check(guard)
   catch
     :exit, _reason -> :no_guard
   end
@@ -136,12 +136,26 @@ defmodule Skillpath.LLM do
 
   defp inject(reason), do: {:error, reason}
 
+  # Whatever the adapter does, the caller gets the contract's shape.
   defp call(adapter, request, opts) do
-    adapter.complete(request, opts)
+    case adapter.complete(request, opts) do
+      {:ok, %{} = _answer} = ok -> ok
+      {:error, _reason} = error -> error
+      other -> unexpected(other)
+    end
   rescue
     exception ->
       Logger.warning("LLM adapter raised #{inspect(exception.__struct__)}")
       {:error, :crashed}
+  catch
+    kind, _value ->
+      Logger.warning("LLM adapter failed with #{kind}")
+      {:error, :crashed}
+  end
+
+  defp unexpected(_other) do
+    Logger.warning("LLM adapter returned an unexpected value")
+    {:error, :invalid_json}
   end
 
   defp adapter, do: Application.get_env(:skillpath, :llm_adapter, Skillpath.LLM.Anthropic)

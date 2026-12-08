@@ -60,8 +60,12 @@ defmodule Skillpath.LLM.Guard do
   @doc "The fault kinds that can be injected."
   def faults, do: @faults
 
-  @doc "`:ok` when a call may go out; `{:error, :circuit_open}` when the breaker refuses it."
-  @spec check(GenServer.server()) :: :ok | {:error, :circuit_open}
+  @doc """
+  `{:ok, fault}` when a call may go out (`fault` is the injected fault,
+  or nil), `{:error, :circuit_open}` when the breaker refuses it. One
+  call, so the answer and the fault are read together.
+  """
+  @spec check(GenServer.server()) :: {:ok, fault() | nil} | {:error, :circuit_open}
   def check(guard), do: GenServer.call(guard, :check)
 
   @doc "The injected fault, or nil."
@@ -130,7 +134,7 @@ defmodule Skillpath.LLM.Guard do
       {:allow, breaker} ->
         state = %{state | breaker: breaker}
         if breaker.state == :half_open, do: publish(state)
-        {:reply, :ok, state}
+        {:reply, {:ok, state.fault}, state}
 
       {:deny, _wait} ->
         {:reply, {:error, :circuit_open}, state}
@@ -146,9 +150,12 @@ defmodule Skillpath.LLM.Guard do
   end
 
   def handle_call(:reset, _from, state) do
+    if state.timer, do: Process.cancel_timer(state.timer)
+
     state = %{
       state
-      | breaker:
+      | timer: nil,
+        breaker:
           Breaker.new(threshold: state.breaker.threshold, cooldown_ms: state.breaker.cooldown_ms),
         events: [],
         stats: %{calls: 0, agent: 0, fallback: 0, short_circuit: 0}
@@ -194,6 +201,9 @@ defmodule Skillpath.LLM.Guard do
     publish(state)
     {:noreply, state}
   end
+
+  # A stray message must not take the breaker's state down with it.
+  def handle_info(_message, state), do: {:noreply, state}
 
   defp schedule_reopen(%{breaker: %{state: :open} = breaker} = state, was) when was != :open do
     if state.timer, do: Process.cancel_timer(state.timer)
