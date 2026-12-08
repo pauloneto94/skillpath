@@ -41,6 +41,16 @@ defmodule Skillpath.GraphTest do
       assert Graph.ancestors(113, graph) |> Enum.map(& &1.name) == ["Node.js", "JavaScript"]
     end
 
+    test "stops at a parent loop instead of recursing forever" do
+      looped =
+        Graph.new([
+          %{"id" => 1, "name" => "A", "parent_id" => 2},
+          %{"id" => 2, "name" => "B", "parent_id" => 1}
+        ])
+
+      assert [%{id: 2}] = Graph.ancestors(1, looped)
+    end
+
     test "is empty for roots and unknown ids", %{graph: graph} do
       assert Graph.ancestors(7, graph) == []
       assert Graph.ancestors(123_456, graph) == []

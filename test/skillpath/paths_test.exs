@@ -3,7 +3,7 @@ defmodule Skillpath.PathsTest do
 
   import Skillpath.ProfilesFixtures
 
-  alias Skillpath.Coach.Guidance
+  alias Skillpath.Coach.{Challenge, Guidance, Verdict}
   alias Skillpath.Coach.Guidance.Concept
   alias Skillpath.{Goals, Paths, Profiles}
   alias Skillpath.Paths.Revision
@@ -54,6 +54,23 @@ defmodule Skillpath.PathsTest do
 
     assert goal_id == goal.id
     assert %{goal: nil, progress: %{done: 0, total: 0}} = people[other.id]
+  end
+
+  describe "checks" do
+    test "a pass completes the step, once; a challenge for another level is stale",
+         %{user: user, goal: goal} do
+      challenge = goal |> Paths.get_path() |> Map.fetch!(:open) |> hd() |> Challenge.from_graph()
+      verdict = %Verdict{score: 90, outcome: :passed, feedback: "Good."}
+      stale = %{challenge | level: challenge.level + 1}
+
+      assert {:error, :stale} = Paths.record_check(user, goal, stale, verdict, :agent)
+
+      assert {:ok, {_check, %Revision{cause: :step_proven}}} =
+               Paths.record_check(user, goal, challenge, verdict, :agent)
+
+      assert {:error, :not_open} = Paths.record_check(user, goal, challenge, verdict, :agent)
+      assert done_ids(goal) == [@javascript]
+    end
   end
 
   describe "lessons" do
@@ -126,7 +143,7 @@ defmodule Skillpath.PathsTest do
 
     test "only open steps can be completed", %{user: user, goal: goal} do
       {:ok, _} = Paths.complete_step(user, goal, @javascript)
-      assert {:error, :not_found} = Paths.complete_step(user, goal, @javascript)
+      assert {:error, :not_open} = Paths.complete_step(user, goal, @javascript)
       assert {:error, :not_found} = Paths.complete_step(user, goal, @docker)
     end
   end

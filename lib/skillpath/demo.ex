@@ -8,7 +8,7 @@ defmodule Skillpath.Demo do
   are users already.
   """
 
-  alias Skillpath.{Goals, Graph, Paths, Profiles}
+  alias Skillpath.{Goals, Graph, Paths, Profiles, Repo}
 
   @people [
     %{
@@ -97,15 +97,18 @@ defmodule Skillpath.Demo do
 
   @doc """
   Creates the demo people unless the database already has users.
-  Returns how many were created.
+  Returns how many were created. All of them are created in one
+  transaction, so a failure leaves no half-seeded database behind.
   """
   @spec seed!() :: {:ok, non_neg_integer()} | :skipped
   def seed! do
-    if Profiles.list_users() == [] do
-      Enum.each(@people, &create_person!/1)
-      {:ok, length(@people)}
-    else
+    if Profiles.any_users?() do
       :skipped
+    else
+      Repo.transact(fn ->
+        Enum.each(@people, &create_person!/1)
+        {:ok, length(@people)}
+      end)
     end
   end
 

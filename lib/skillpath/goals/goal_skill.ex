@@ -16,6 +16,8 @@ defmodule Skillpath.Goals.GoalSkill do
   """
 
   use Ecto.Schema
+
+  @type t :: %__MODULE__{}
   import Ecto.Changeset
 
   alias Skillpath.Goals.Goal
@@ -44,6 +46,7 @@ defmodule Skillpath.Goals.GoalSkill do
   Casts only what a person picks: the skill and its target level.
   `source`, `reason` and `excluded` are set by the `Goals` context.
   """
+  @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(goal_skill, attrs) do
     goal_skill
     |> cast(attrs, [:skill_id, :target_level])

@@ -12,6 +12,7 @@ defmodule Skillpath.Goals do
 
   alias Ecto.Multi
   alias Skillpath.Goals.{Goal, GoalSkill, Suggestions}
+  alias Skillpath.Graph
   alias Skillpath.Profiles.User
   alias Skillpath.Repo
 
@@ -54,34 +55,38 @@ defmodule Skillpath.Goals do
 
   Rows the person chose are kept: manual additions, and every excluded
   skill, so a removal survives the recalculation. A suggestion for a
-  skill the person already added or removed is ignored.
+  skill the person already added or removed is ignored, and so is one
+  for a skill outside the graph or a level outside 1..5.
   """
-  @spec apply_suggestions(Goal.t(), [map()]) :: {:ok, Goal.t()}
+  @spec apply_suggestions(Goal.t(), [map()]) :: {:ok, Goal.t()} | {:error, term()}
   def apply_suggestions(%Goal{id: goal_id} = goal, suggestions) do
     now = DateTime.utc_now(:second)
 
     rows =
-      Enum.map(suggestions, fn s ->
+      for %{skill_id: skill_id, target_level: level} = s <- suggestions,
+          Graph.member?(skill_id),
+          level in 1..5 do
         s
         |> Map.take([:skill_id, :target_level, :source, :reason])
         |> Map.merge(%{goal_id: goal_id, excluded: false, inserted_at: now, updated_at: now})
-      end)
+      end
 
     derived =
       from gs in GoalSkill,
         where:
           gs.goal_id == ^goal_id and gs.source in ^GoalSkill.derived_sources() and not gs.excluded
 
-    {:ok, _} =
+    multi =
       Multi.new()
       |> Multi.delete_all(:derived, derived)
       |> Multi.insert_all(:suggestions, GoalSkill, rows,
         on_conflict: :nothing,
         conflict_target: [:goal_id, :skill_id]
       )
-      |> Repo.transaction()
 
-    {:ok, Repo.preload(goal, :skills, force: true)}
+    with {:ok, _changes} <- Repo.transact(multi) do
+      {:ok, Repo.preload(goal, :skills, force: true)}
+    end
   end
 
   @doc """

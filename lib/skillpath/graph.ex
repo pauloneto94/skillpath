@@ -14,12 +14,13 @@ defmodule Skillpath.Graph do
 
   alias Skillpath.Graph.Skill
 
-  @enforce_keys [:skills, :children]
-  defstruct [:skills, :children]
+  @enforce_keys [:skills, :children, :patterns]
+  defstruct [:skills, :children, :patterns]
 
   @type t :: %__MODULE__{
           skills: %{Skill.id() => Skill.t()},
-          children: %{Skill.id() => [Skill.id()]}
+          children: %{Skill.id() => [Skill.id()]},
+          patterns: [{Skill.id(), Regex.t()}]
         }
 
   @persistent_key {__MODULE__, :graph}
@@ -32,7 +33,8 @@ defmodule Skillpath.Graph do
 
   Entries may reference a parent that appears later in the list. A
   `parent_id` that is not in the graph is dropped, so the skill becomes
-  a root instead of hanging off a missing node.
+  a root instead of hanging off a missing node. The whole-word patterns
+  used by `mentioned_in/2` are compiled here, once per graph.
   """
   @spec new([map() | Skill.t()]) :: t()
   def new(entries) do
@@ -45,7 +47,13 @@ defmodule Skillpath.Graph do
       |> Enum.reject(&is_nil(&1.parent_id))
       |> Enum.group_by(& &1.parent_id, & &1.id)
 
-    %__MODULE__{skills: skills, children: children}
+    patterns =
+      skills
+      |> Map.values()
+      |> Enum.sort_by(&String.downcase(&1.name))
+      |> Enum.map(&{&1.id, whole_word(&1.name)})
+
+    %__MODULE__{skills: skills, children: children, patterns: patterns}
   end
 
   @doc "Reads and decodes a skills JSON file into a graph."
@@ -109,29 +117,28 @@ defmodule Skillpath.Graph do
 
   @doc """
   Ancestors of a skill, nearest first: `ancestors(Next.js)` is
-  `[Node.js, JavaScript]`.
+  `[Node.js, JavaScript]`. A parent loop in the data stops the walk
+  instead of recursing forever.
   """
   @spec ancestors(Skill.id(), t()) :: [Skill.t()]
-  def ancestors(id, graph \\ current()) do
-    case fetch(id, graph) do
-      {:ok, %Skill{parent_id: nil}} ->
-        []
+  def ancestors(id, graph \\ current()), do: ancestors(id, graph, MapSet.new([id]))
 
-      {:ok, %Skill{parent_id: parent_id}} ->
-        [get!(parent_id, graph) | ancestors(parent_id, graph)]
-
-      :error ->
-        []
+  defp ancestors(id, graph, seen) do
+    with {:ok, %Skill{parent_id: parent_id}} when not is_nil(parent_id) <- fetch(id, graph),
+         false <- MapSet.member?(seen, parent_id) do
+      [get!(parent_id, graph) | ancestors(parent_id, graph, MapSet.put(seen, parent_id))]
+    else
+      _root_missing_or_loop -> []
     end
   end
 
-  @doc "Direct children of a skill, sorted by name."
+  @doc "Direct children of a skill, sorted by name, case-insensitive."
   @spec children(Skill.id(), t()) :: [Skill.t()]
   def children(id, graph \\ current()) do
     graph.children
     |> Map.get(id, [])
     |> Enum.map(&get!(&1, graph))
-    |> Enum.sort_by(& &1.name)
+    |> Enum.sort_by(&String.downcase(&1.name))
   end
 
   @doc "Skills that share the parent of `id`, excluding `id`. Roots have no siblings."
@@ -180,9 +187,7 @@ defmodule Skillpath.Graph do
   """
   @spec mentioned_in(String.t(), t()) :: [Skill.t()]
   def mentioned_in(text, graph \\ current()) do
-    graph
-    |> all()
-    |> Enum.filter(&Regex.match?(whole_word(&1.name), text))
+    for {id, pattern} <- graph.patterns, Regex.match?(pattern, text), do: get!(id, graph)
   end
 
   defp whole_word(name) do

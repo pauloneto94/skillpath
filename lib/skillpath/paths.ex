@@ -27,7 +27,7 @@ defmodule Skillpath.Paths do
 
   import Ecto.Query
 
-  alias Skillpath.Coach.{Guidance, Verdict}
+  alias Skillpath.Coach.{Challenge, Guidance, Verdict}
   alias Skillpath.Goals
   alias Skillpath.Goals.Goal
   alias Skillpath.Graph
@@ -105,14 +105,20 @@ defmodule Skillpath.Paths do
   end
 
   def get_path(%Goal{id: goal_id}) do
-    steps = PathStep |> where(goal_id: ^goal_id) |> order_by(:position) |> Repo.all()
-    open = Enum.filter(steps, &PathStep.open?/1)
-    done = Enum.filter(steps, &(&1.status == :done))
+    by_status =
+      PathStep
+      |> where(goal_id: ^goal_id)
+      |> order_by(:position)
+      |> Repo.all()
+      |> Enum.group_by(&if(PathStep.open?(&1), do: :open, else: &1.status))
+
+    open = Map.get(by_status, :open, [])
+    done = Map.get(by_status, :done, [])
 
     %{
       open: open,
       done: done,
-      retired: Enum.filter(steps, &(&1.status == :retired)),
+      retired: Map.get(by_status, :retired, []),
       next: Enum.find(open, &(&1.status == :active)),
       progress: progress(length(done), length(done) + length(open)),
       revisions: Revision |> where(goal_id: ^goal_id) |> order_by(desc: :number) |> Repo.all()
@@ -160,7 +166,8 @@ defmodule Skillpath.Paths do
   Returns the revision recorded for this change, or `nil` when the path
   did not change.
   """
-  @spec sync(User.t(), Goal.t(), Revision.cause()) :: {:ok, Revision.t() | nil}
+  @spec sync(User.t(), Goal.t(), Revision.cause()) ::
+          {:ok, Revision.t() | nil} | {:error, Ecto.Changeset.t()}
   def sync(%User{} = user, %Goal{} = goal, cause) do
     Repo.transact(fn -> do_sync(user, goal, cause) end)
   end
@@ -170,18 +177,21 @@ defmodule Skillpath.Paths do
   target level, then syncs the path.
   """
   @spec complete_step(User.t(), Goal.t(), integer()) ::
-          {:ok, Revision.t() | nil} | {:error, :not_found | Ecto.Changeset.t()}
-  def complete_step(%User{} = user, %Goal{id: goal_id} = goal, skill_id) do
+          {:ok, Revision.t() | nil} | {:error, :not_found | :not_open | Ecto.Changeset.t()}
+  def complete_step(%User{} = user, %Goal{} = goal, skill_id) do
     Repo.transact(fn ->
-      with %PathStep{} = step <- Repo.get_by(PathStep, goal_id: goal_id, skill_id: skill_id),
-           true <- PathStep.open?(step),
+      with {:ok, step} <- fetch_open_step(goal, skill_id),
            {:ok, _} <- Profiles.raise_level(user, skill_id, step.to_level) do
         do_sync(user, goal, :step_completed)
-      else
-        {:error, %Ecto.Changeset{} = changeset} -> {:error, changeset}
-        _ -> {:error, :not_found}
       end
     end)
+  end
+
+  defp fetch_open_step(%Goal{id: goal_id}, skill_id) do
+    case Repo.get_by(PathStep, goal_id: goal_id, skill_id: skill_id) do
+      nil -> {:error, :not_found}
+      step -> if PathStep.open?(step), do: {:ok, step}, else: {:error, :not_open}
+    end
   end
 
   ## Checks
@@ -197,21 +207,25 @@ defmodule Skillpath.Paths do
     * `:failed` — the path does not change
 
   `graded_by` is `:agent` or `{:fallback, reason}`, as `Skillpath.Coach`
-  returns it.
+  returns it. A challenge written for another target level (the step
+  moved since it was asked) is refused as `:stale`.
   """
-  @spec record_check(User.t(), Goal.t(), map(), Verdict.t(), :agent | {:fallback, term()}) ::
-          {:ok, {Check.t(), Revision.t() | nil}} | {:error, :not_found | Ecto.Changeset.t()}
-  def record_check(%User{} = user, %Goal{id: goal_id} = goal, challenge, verdict, graded_by) do
+  @spec record_check(
+          User.t(),
+          Goal.t(),
+          Challenge.t(),
+          Verdict.t(),
+          :agent | {:fallback, term()}
+        ) ::
+          {:ok, {Check.t(), Revision.t() | nil}}
+          | {:error, :not_found | :not_open | :stale | Ecto.Changeset.t()}
+  def record_check(%User{} = user, %Goal{} = goal, %Challenge{} = challenge, verdict, graded_by) do
     Repo.transact(fn ->
-      with %PathStep{} = step <-
-             Repo.get_by(PathStep, goal_id: goal_id, skill_id: challenge.skill_id),
-           true <- PathStep.open?(step),
+      with {:ok, step} <- fetch_open_step(goal, challenge.skill_id),
+           :ok <- same_level(challenge, step),
            {:ok, check} <- insert_check(goal, step, challenge, verdict, graded_by),
            {:ok, revision} <- apply_outcome(user, goal, step, verdict.outcome) do
         {:ok, {check, revision}}
-      else
-        {:error, %Ecto.Changeset{} = changeset} -> {:error, changeset}
-        _ -> {:error, :not_found}
       end
     end)
   end
@@ -266,6 +280,9 @@ defmodule Skillpath.Paths do
         into: %{},
         do: {row.skill_id, lesson}
   end
+
+  defp same_level(%Challenge{level: level}, %PathStep{to_level: level}), do: :ok
+  defp same_level(_challenge, _step), do: {:error, :stale}
 
   defp insert_check(goal, step, challenge, verdict, graded_by) do
     {by, reason} =
@@ -336,18 +353,31 @@ defmodule Skillpath.Paths do
 
     # Done steps lead the path in the order they were finished; retired
     # steps sit outside it.
-    for {step, position} <- Enum.with_index(kept, 1) ++ Enum.map(retired, &{&1, 0}) do
+    placed = Enum.with_index(kept, 1) ++ Enum.map(retired, &{&1, 0})
+
+    with :ok <- update_finished(placed) do
+      insert_planned(goal, planned, length(kept), now)
+      record_changes(goal, cause, stored, still_open, planned, newly_done, finished)
+    end
+  end
+
+  defp update_finished(placed) do
+    Enum.reduce_while(placed, :ok, fn {step, position}, :ok ->
       step.row
       |> Ecto.Changeset.change(
         status: step.status,
         completed_at: step.completed_at,
         position: position
       )
-      |> Repo.update!()
-    end
+      |> Repo.update()
+      |> case do
+        {:ok, _row} -> {:cont, :ok}
+        {:error, _changeset} = error -> {:halt, error}
+      end
+    end)
+  end
 
-    insert_planned(goal, planned, length(kept), now)
-
+  defp record_changes(goal, cause, stored, still_open, planned, newly_done, finished) do
     old_ids = Enum.map(still_open, & &1.skill_id)
     new_ids = Enum.map(planned, & &1.skill_id)
     first? = stored == [] and not Repo.exists?(where(Revision, goal_id: ^goal.id))

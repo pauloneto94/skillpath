@@ -50,14 +50,17 @@ defmodule Skillpath.LLM.Guard do
 
   ## API
 
+  @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
   end
 
   @doc "The PubSub topic for `{:llm_guard, snapshot}` messages."
+  @spec topic() :: String.t()
   def topic, do: @topic
 
   @doc "The fault kinds that can be injected."
+  @spec faults() :: [atom()]
   def faults, do: @faults
 
   @doc """

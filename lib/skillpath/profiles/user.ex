@@ -5,6 +5,8 @@ defmodule Skillpath.Profiles.User do
   """
 
   use Ecto.Schema
+
+  @type t :: %__MODULE__{}
   import Ecto.Changeset
 
   alias Skillpath.Profiles.UserSkill

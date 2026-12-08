@@ -10,6 +10,10 @@ defmodule Skillpath.Profiles do
 
   ## Users
 
+  @doc "Whether anyone has a profile yet."
+  @spec any_users?() :: boolean()
+  def any_users?, do: Repo.exists?(User)
+
   @spec list_users() :: [User.t()]
   def list_users do
     User

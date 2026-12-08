@@ -123,7 +123,8 @@ defmodule Skillpath.LLM.Anthropic do
 
   defp handle_response({:ok, %Req.Response{status: status}}), do: {:error, {:http_error, status}}
   defp handle_response({:error, %Req.TransportError{reason: :timeout}}), do: {:error, :timeout}
-  defp handle_response({:error, _exception}), do: {:error, :network}
+  defp handle_response({:error, %Req.TransportError{}}), do: {:error, :network}
+  defp handle_response({:error, _exception}), do: {:error, :crashed}
 
   defp parse_message(body) when is_binary(body) do
     case JSON.decode(body) do
