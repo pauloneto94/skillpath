@@ -52,7 +52,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Elixir.
 - **Why:** handling LLM failures is part of the score, and OTP gives that idiomatically (supervised tasks, timeouts, tagged tuples). LiveView gives a reactive UI for the demo without a separate front end. Short compile times fit the deadline. Trade-off: a dynamic language, so tests have to carry more of the correctness load.
 - **Agent's role:** I asked the agent to read the challenge and compare both stacks for this task; it recommended Elixir and I agreed.
-- **Commits:** `26d11ec`
+- **Commits:** `cafb348`
 - **Looking back:**
 
 ### D2. Phoenix LiveView with SQLite, one app, no separate API
@@ -64,7 +64,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** LiveView UI on SQLite (`ecto_sqlite3`), generated with `mix phx.new --database sqlite3`.
 - **Why:** LiveView keeps all code in Elixir and makes progress changes visible live. SQLite means no database server to install, so a judge can run it with `mix setup && mix phx.server`. Trade-off: no concurrent-writer story, which a single-user demo does not need.
 - **Agent's role:** the agent proposed the stack in a written plan (`docs/PLAN.md`); I reviewed and approved it before any code.
-- **Commits:** `26d11ec`
+- **Commits:** `cafb348`
 - **Looking back:**
 
 ### D3. Keep the skill graph in memory, not in a database table
@@ -76,7 +76,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** a `Skillpath.Graph` struct with pure functions, loaded once into `:persistent_term`. Database rows store only skill ids. A parent counts as a prerequisite of its children.
 - **Why:** pure functions are trivial to test with small hand-built graphs, and lookups cost nothing. `:persistent_term` fits data that is written once and read everywhere. Trade-off: no foreign keys from user data to skills, so ids are validated in changesets instead. The file lists some children before their parents and treats them fine; an unknown parent makes the skill a root.
 - **Agent's role:** the agent wrote the module and tests; I checked the edge cases it found in the real file (Jira before Project Management).
-- **Commits:** `abc4dfc`
+- **Commits:** `61a53d1`
 - **Looking back:**
 
 ### D4. Derive the gap from the graph, and keep the person's edits separate from suggestions
@@ -88,7 +88,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** `goal_skills` stores requirements with a `source` (catalog, text, agent, manual) and an `excluded` flag. The gap is computed on read by the pure `Planner.gap/4`: unmet targets pull in their graph ancestors as prerequisites at Basic (2); a skill is missing while the current level is below the required one. Graph-only suggestions come from a small role catalog (`priv/roles.json`) plus skills named in the text.
 - **Why:** recalculating suggestions only replaces derived rows, so manual additions and removals survive a goal change. A computed gap can never go stale when the profile changes. Removing a prerequisite stores an excluded row of its own, and the walk continues past it (removing Node.js still keeps JavaScript). Trade-off: prerequisite level is a fixed rule, not per edge, because the graph has no edge weights.
 - **Agent's role:** the agent proposed the source/excluded model and the planner rules; I kept system fields (`source`, `excluded`) out of `cast` so a form cannot forge them.
-- **Commits:** `65d73c1`
+- **Commits:** `79f8252`
 - **Looking back:**
 
 ### D5. Order the path topologically, foundations first, then quick wins
@@ -100,7 +100,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Kahn's algorithm over the gap, picking among ready skills by (1) how many later steps it unlocks, (2) effort, (3) name. Effort is the level jump, minus one when the person already knows a sibling skill (Vue.js makes React.js cheaper). Each step says what it unlocks and what it builds on.
 - **Why:** depth alone would put every root before any child, even unrelated ones. Unlock count puts shared foundations (JavaScript) first, and effort puts quick wins next, which keeps momentum. The name tie-break makes the order deterministic, so the agent can be compared against it and tests can pin it. Trade-off: effort is a coarse small/medium/large guess, not hours.
 - **Agent's role:** the agent wrote the planner and tests; I checked the order on a realistic full-stack goal in the browser.
-- **Commits:** `63c7e76`
+- **Commits:** `939e2fa`
 - **Looking back:**
 
 ### D6. A step is done when the profile says so; path changes keep done steps and are logged
@@ -112,7 +112,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** a step is done when the profile reaches its target level. "Mark as done" raises the level and syncs, and editing the profile has the same effect. `Paths.sync/3` re-plans, replaces open steps, keeps done steps, retires done steps the new goal no longer needs (and brings them back if needed again), reopens a done step when a higher level is now required, and stores a revision with its cause and the diff (added, removed, completed, retired, kept, reordered).
 - **Why:** one source of truth (the profile) means the path and the gap can never disagree. Keeping done work visible after a goal change answers "what happens to my progress?" directly. Revisions make every change explainable on screen. Trade-off: "Mark as done" is self-reported; there is no assessment.
 - **Agent's role:** the agent designed the sync and wrote the tests. Two bugs were caught by the tests before the UI: steps being deleted before their status update, and `change/2` seeing no change because fields were set on the struct first.
-- **Commits:** `eb4c63c`
+- **Commits:** `89ee8b9`
 - **Looking back:**
 
 ### D7. The agent proposes, the graph checks, and every call has a graph fallback
@@ -124,7 +124,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** a `Skillpath.LLM` behaviour (`Anthropic` over Req, `Fake` for tests) and a `Skillpath.Coach` context whose functions always return `{:ok, value, :agent}` or `{:ok, value, {:fallback, reason}}`. Two uses: goal text to skills (ids constrained to the graph by a JSON-schema `enum`, then validated again; graph suggestions the agent did not mention are kept) and per-step guidance. The page shows the graph result at once and the agent's answer when `handle_async` gets it, with a badge (AI suggestion / AI unavailable — graph-based result, with the reason) and a retry button. One retry for 429/5xx/529 and dropped connections, none for timeouts. `LLM_SIMULATE_FAILURE` forces a failure for demos. Model from `LLM_MODEL` (default `claude-opus-5-5`), key only from `ANTHROPIC_API_KEY`; server-side refusal fallback enabled.
 - **Why:** the graph is already a complete answer, so the LLM can only improve it; a bad answer degrades to what the app does anyway. Failure reasons are a small fixed set, so the UI can explain each one. Guidance is kept in the LiveView, not stored, because open steps are rebuilt on every sync. Trade-off: agent suggestions are re-applied as a whole, so a failed retry replaces earlier AI suggestions with the graph result (the badge stays truthful).
 - **Agent's role:** the agent designed the contract and wrote the code and tests (Req.Test for HTTP failures, the fake adapter for validation). The default model moved from the plan's Sonnet to Opus 5.5, the current recommended model.
-- **Commits:** `8138da9`
+- **Commits:** `e494fca`
 - **Looking back:**
 
 ### D8. Ship the app as an installable PWA, not a native app
@@ -136,7 +136,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** a PWA. `manifest.webmanifest` and `sw.js` are served from the root (scope `/`). The service worker fetches static files network-first and keeps a copy, and answers page requests without a connection with a short offline page; it never caches LiveView pages or data. Icons are drawn by `mix skillpath.icons` in pure Elixir (signed distance functions, PNG written by hand), so no image tool or design asset is needed. On phones and touch screens every control is at least 44px tall. LiveView's own "Attempting to reconnect" banner covers a dropped connection.
 - **Why:** it keeps all logic in Elixir and adds one small JS file the browser requires. Network-first keeps dev live reload and new deploys correct; caching LiveView HTML would show stale data with a dead socket. Trade-off: no offline use of the app itself, only an honest offline page.
 - **Agent's role:** the agent wrote the files and tests and checked the page at 375px (no horizontal scroll, tap sizes). That check also found that `<.button class=...>` dropped the `btn` classes, which left three full-width buttons unstyled; fixed in the same commit. Installation and the offline page were checked in desktop Chrome.
-- **Commits:** `819bba6`
+- **Commits:** `c5124e1`
 - **Looking back:**
 
 ## Anything else
@@ -144,3 +144,4 @@ The first command should list the commits for that decision. The second should s
 - **Known limitations:** "Mark as done" is self-reported, with no check of what was learned. Effort per step is a small/medium/large guess. There are no accounts: anyone with the URL can edit any person. The installed app has no offline mode beyond an offline page.
 - **Next:** a verification question from the agent before a step counts as done; a JSON API that mirrors the UI; effort estimates from the agent, checked against the graph.
 - **Agent files:** `AGENTS.md` (with `CLAUDE.md` pointing to it), `.claude/launch.json`, and redacted session logs in `agent-logs/`, exported with `mix skillpath.session_log`.
+- **History note:** before the first push, the first ten commits were rewritten once (`git filter-branch`) to replace a work e-mail with my personal one as author. Messages, `Decision:` trailers, dates and file contents are unchanged; only the hashes changed, and the hashes above are the new ones. Nothing else was rebased or squashed.
