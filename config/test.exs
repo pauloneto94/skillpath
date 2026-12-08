@@ -41,6 +41,12 @@ config :phoenix,
 # and the Anthropic adapter's own tests go through Req.Test.
 config :skillpath, :llm_adapter, Skillpath.LLM.Fake
 
+# Each guard test starts its own guard; other calls skip it, so async
+# tests cannot open a breaker for each other.
+config :skillpath, :llm_guard, nil
+config :skillpath, :llm_fault_delay_ms, 0
+config :skillpath, :chaos_controls, true
+
 config :skillpath, Skillpath.LLM.Anthropic,
   api_key: "test-key",
   retry_delay_ms: 0,

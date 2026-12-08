@@ -16,8 +16,7 @@ defmodule Skillpath.Application do
        repos: Application.fetch_env!(:skillpath, :ecto_repos), skip: skip_migrations?()},
       {DNSCluster, query: Application.get_env(:skillpath, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Skillpath.PubSub},
-      # Start a worker by calling: Skillpath.Worker.start_link(arg)
-      # {Skillpath.Worker, arg},
+      {Skillpath.LLM.Guard, guard_opts()},
       # Start to serve requests, typically the last entry
       SkillpathWeb.Endpoint
     ]
@@ -34,6 +33,11 @@ defmodule Skillpath.Application do
   def config_change(changed, _new, removed) do
     SkillpathWeb.Endpoint.config_change(changed, removed)
     :ok
+  end
+
+  defp guard_opts do
+    fault = Skillpath.LLM.parse_fault(Application.get_env(:skillpath, :llm_simulate_failure))
+    [fault: fault] ++ Application.get_env(:skillpath, Skillpath.LLM.Guard, [])
   end
 
   defp skip_migrations? do

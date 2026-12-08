@@ -12,11 +12,13 @@ defmodule SkillpathWeb.UserLive do
   use SkillpathWeb, :live_view
 
   import SkillpathWeb.CheckComponents, only: [proof_card: 1]
+  import SkillpathWeb.GuardComponents, only: [guard_dock: 1]
 
   alias Skillpath.Coach
   alias Skillpath.Coach.{Challenge, Guidance, Verdict}
   alias Skillpath.Goals
   alias Skillpath.Goals.{Catalog, Goal, GoalSkill}
+  alias Skillpath.LLM.Guard
   alias Skillpath.Paths
   alias Skillpath.Profiles
   alias Skillpath.Profiles.UserSkill
@@ -27,9 +29,14 @@ defmodule SkillpathWeb.UserLive do
   def mount(%{"id" => id}, _session, socket) do
     user = Profiles.get_user!(id)
 
+    if connected?(socket), do: Phoenix.PubSub.subscribe(Skillpath.PubSub, Guard.topic())
+
     {:ok,
      socket
      |> assign(:page_title, user.name)
+     |> assign(:guard, Guard.status(Guard))
+     |> assign(:guard_open?, false)
+     |> assign(:chaos?, Application.get_env(:skillpath, :chaos_controls, false))
      |> assign(:editing_profile?, false)
      |> assign(:guidance, %{})
      |> assign(:checks, %{})
@@ -43,9 +50,32 @@ defmodule SkillpathWeb.UserLive do
      |> assign_goal_skill_form()}
   end
 
-  ## Profile
+  ## Agent health
 
   @impl true
+  def handle_info({:llm_guard, snapshot}, socket),
+    do: {:noreply, assign(socket, :guard, snapshot)}
+
+  @impl true
+  def handle_event("toggle_guard", _params, socket) do
+    {:noreply, update(socket, :guard_open?, &(not &1))}
+  end
+
+  def handle_event("set_fault", %{"fault" => name}, %{assigns: %{chaos?: true}} = socket) do
+    with {:ok, fault} <- Guard.fault_named(name), do: Guard.set_fault(Guard, fault)
+    {:noreply, assign(socket, :guard, Guard.status(Guard))}
+  end
+
+  def handle_event("reset_guard", _params, %{assigns: %{chaos?: true}} = socket) do
+    :ok = Guard.reset(Guard)
+    {:noreply, assign(socket, :guard, Guard.status(Guard))}
+  end
+
+  def handle_event(event, _params, socket) when event in ["set_fault", "reset_guard"],
+    do: {:noreply, socket}
+
+  ## Profile
+
   def handle_event("edit_profile", _params, socket) do
     form = socket.assigns.user |> Profiles.change_user() |> to_form()
     {:noreply, assign(socket, editing_profile?: true, profile_form: form)}
@@ -779,6 +809,8 @@ defmodule SkillpathWeb.UserLive do
           <.revision_log revisions={@path.revisions} retired={@path.retired} />
         </div>
       </section>
+
+      <.guard_dock guard={@guard} open={@guard_open?} chaos={@chaos?} />
     </Layouts.app>
     """
   end

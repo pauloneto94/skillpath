@@ -1,0 +1,76 @@
+defmodule Skillpath.LLM.GuardTest do
+  use ExUnit.Case, async: true
+
+  alias Skillpath.LLM
+  alias Skillpath.LLM.{Fake, Guard}
+
+  @request %{system: "s", prompt: "p", schema: %{}}
+
+  setup do
+    name = :"guard_#{System.unique_integer([:positive])}"
+    pubsub = :"pubsub_#{System.unique_integer([:positive])}"
+    start_supervised!({Phoenix.PubSub, name: pubsub})
+    start_supervised!({Guard, name: name, pubsub: pubsub, threshold: 2, cooldown_ms: 60_000})
+    Phoenix.PubSub.subscribe(pubsub, Guard.topic())
+    %{guard: name}
+  end
+
+  defp call(guard, answer),
+    do:
+      LLM.complete(@request,
+        guard: guard,
+        adapter: Fake,
+        respond: fn _ -> answer end,
+        label: "Test"
+      )
+
+  test "logs each call and publishes the new state", %{guard: guard} do
+    assert {:ok, %{"a" => 1}} = call(guard, {:ok, %{"a" => 1}})
+    assert_receive {:llm_guard, %{state: :closed, events: [%{label: "Test", result: :agent}]}}
+
+    assert {:error, :timeout} = call(guard, {:error, :timeout})
+    assert_receive {:llm_guard, %{failures: 1, events: [%{result: {:fallback, :timeout}} | _]}}
+  end
+
+  test "once open, calls are skipped without reaching the adapter", %{guard: guard} do
+    call(guard, {:error, :unavailable})
+    call(guard, {:error, :unavailable})
+    assert_receive {:llm_guard, %{state: :open}}
+
+    respond = fn _ ->
+      send(self(), :adapter_called)
+      {:ok, %{}}
+    end
+
+    assert {:error, :circuit_open} =
+             LLM.complete(@request, guard: guard, adapter: Fake, respond: respond)
+
+    refute_received :adapter_called
+    assert_receive {:llm_guard, %{stats: %{short_circuit: 1}}}
+  end
+
+  test "an injected fault fails every call, and counts toward the breaker", %{guard: guard} do
+    :ok = Guard.set_fault(guard, :unavailable)
+    assert Guard.fault(guard) == :unavailable
+
+    assert {:error, :unavailable} = call(guard, {:ok, %{}})
+    assert {:error, :unavailable} = call(guard, {:ok, %{}})
+    assert %{state: :open, fault: :unavailable} = Guard.snapshot(guard)
+
+    :ok = Guard.reset(guard)
+    :ok = Guard.set_fault(guard, nil)
+    assert %{state: :closed, events: [], stats: %{calls: 0}} = Guard.snapshot(guard)
+    assert {:ok, _} = call(guard, {:ok, %{}})
+  end
+
+  test "calls still go out when the guard is not running" do
+    assert {:ok, %{}} = call(:no_such_guard, {:ok, %{}})
+    assert Guard.status(:no_such_guard) == nil
+  end
+
+  test "fault names come from a fixed list" do
+    assert Guard.fault_named("timeout") == {:ok, :timeout}
+    assert Guard.fault_named("none") == {:ok, nil}
+    assert Guard.fault_named("rm -rf") == :error
+  end
+end

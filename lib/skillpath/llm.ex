@@ -12,10 +12,14 @@ defmodule Skillpath.LLM do
   The adapter comes from `config :skillpath, :llm_adapter`, or the
   `:adapter` option.
 
-  Setting `LLM_SIMULATE_FAILURE` to `timeout`, `http_500`, `rate_limit`
-  or `bad_json` makes every call fail that way, to show the fallback
-  without breaking anything.
+  Every call goes through `Skillpath.LLM.Guard` (the `:guard` option, or
+  `config :skillpath, :llm_guard`; `nil` turns it off): a circuit
+  breaker that stops calling a service that keeps failing, plus fault
+  injection for demos. Setting `LLM_SIMULATE_FAILURE` to `timeout`,
+  `http_500`, `rate_limit` or `bad_json` starts with that fault on.
   """
+
+  alias Skillpath.LLM.Guard
 
   require Logger
 
@@ -38,22 +42,38 @@ defmodule Skillpath.LLM do
           | :empty_response
           | :invalid_json
           | :crashed
+          | :circuit_open
 
   @callback complete(request(), keyword()) :: {:ok, map()} | {:error, error()}
 
   @doc """
   Sends `request` to the configured adapter. Never raises: an exception
   in the adapter becomes `{:error, :crashed}`.
+
+  Options: `:adapter`, `:guard`, and `:label` (how the call shows in the
+  guard's log); the rest go to the adapter.
   """
   @spec complete(request(), keyword()) :: {:ok, map()} | {:error, error()}
   def complete(request, opts \\ []) do
     {adapter, opts} = Keyword.pop_lazy(opts, :adapter, &adapter/0)
+    {guard, opts} = Keyword.pop_lazy(opts, :guard, &guard/0)
+    {label, opts} = Keyword.pop(opts, :label, "Agent call")
 
-    case simulated_failure() do
-      nil -> call(adapter, request, opts)
-      reason -> {:error, reason}
-    end
+    guarded(guard, label, fn fault ->
+      case fault do
+        nil -> call(adapter, request, opts)
+        reason -> inject(reason)
+      end
+    end)
   end
+
+  @doc "The fault named by `LLM_SIMULATE_FAILURE`, or nil."
+  @spec parse_fault(String.t() | nil) :: Guard.fault() | nil
+  def parse_fault("timeout"), do: :timeout
+  def parse_fault("http_500"), do: :unavailable
+  def parse_fault("rate_limit"), do: :rate_limited
+  def parse_fault("bad_json"), do: :invalid_json
+  def parse_fault(_other), do: nil
 
   @doc "A short sentence for the person: why the agent could not answer."
   @spec describe_error(error() | atom()) :: String.t()
@@ -67,9 +87,53 @@ defmodule Skillpath.LLM do
   def describe_error(:truncated), do: "The answer was cut off"
   def describe_error(:empty_response), do: "The answer was empty"
   def describe_error(:invalid_json), do: "The answer was not valid JSON"
+
+  def describe_error(:circuit_open),
+    do: "The circuit breaker is open after repeated failures, so the agent was skipped"
+
   def describe_error(:invalid_shape), do: "The answer did not have the expected fields"
   def describe_error(:no_valid_skills), do: "None of the suggested skills is in the skill graph"
   def describe_error(_other), do: "Something unexpected went wrong"
+
+  # Without a guard (tests), the fault still comes from the environment.
+  defp guarded(nil, _label, fun), do: fun.(parse_fault(simulated_failure()))
+
+  defp guarded(guard, label, fun) do
+    case check(guard) do
+      {:ok, fault} ->
+        started = System.monotonic_time(:millisecond)
+        result = fun.(fault)
+        ms = System.monotonic_time(:millisecond) - started
+        Guard.report(guard, label, status(result), ms)
+        result
+
+      {:error, :circuit_open} = refused ->
+        Guard.report_short_circuit(guard, label)
+        refused
+
+      :no_guard ->
+        fun.(parse_fault(simulated_failure()))
+    end
+  end
+
+  # The guard is a convenience: if it is down, calls go out unguarded.
+  defp check(guard) do
+    with :ok <- Guard.check(guard), do: {:ok, Guard.fault(guard)}
+  catch
+    :exit, _reason -> :no_guard
+  end
+
+  defp status({:ok, _answer}), do: :ok
+  defp status({:error, _reason} = error), do: error
+
+  # An injected timeout takes a moment, like a real one, so the speed of
+  # an open breaker shows.
+  defp inject(:timeout) do
+    Process.sleep(Application.get_env(:skillpath, :llm_fault_delay_ms, 1_500))
+    {:error, :timeout}
+  end
+
+  defp inject(reason), do: {:error, reason}
 
   defp call(adapter, request, opts) do
     adapter.complete(request, opts)
@@ -80,14 +144,6 @@ defmodule Skillpath.LLM do
   end
 
   defp adapter, do: Application.get_env(:skillpath, :llm_adapter, Skillpath.LLM.Anthropic)
-
-  defp simulated_failure do
-    case Application.get_env(:skillpath, :llm_simulate_failure) do
-      "timeout" -> :timeout
-      "http_500" -> :unavailable
-      "rate_limit" -> :rate_limited
-      "bad_json" -> :invalid_json
-      _ -> nil
-    end
-  end
+  defp guard, do: Application.get_env(:skillpath, :llm_guard, Guard)
+  defp simulated_failure, do: Application.get_env(:skillpath, :llm_simulate_failure)
 end

@@ -148,6 +148,18 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** "Prove it" on each open step. The agent writes one scenario question at the target level, with hidden key points; the person answers in their own words; the agent grades 0–100. The outcome comes from the score by fixed thresholds in code (70 pass, 40 partial), never from the model. A pass completes the step (revision `step_proven`); a partial pass raises the level by one and keeps the step open (`partial_credit`); a fail changes nothing. Each check is stored with its score and who graded it. Without the agent, the graph writes the question from the skill and its sub-skills, and grades by key-point coverage, labelled as such. "Mark as done" stays, behind a confirmation.
 - **Why:** a quiz bank for 1,400 skills is not possible in two days, and graph-only questions are generic; the agent makes the check specific. Thresholds in code keep the agent from passing a weak answer. The answer is untrusted input, so it is sent as tagged data and the prompt says to score attempts to steer the grade as 0. Trade-off: the graph grade checks coverage, not correctness, and says so on screen.
 - **Agent's role:** the agent designed the flow and wrote it with tests (thresholds, prompt injection, each outcome, the full UI flow with and without the AI). A test caught that partial credit changed a level but left no history entry, since the list of steps did not change; partial credit now always records a revision.
+- **Commits:** `495ffa0`
+- **Looking back:**
+
+### D10. A circuit breaker around the agent, with a live health panel and fault injection
+
+- **When:** day 2
+- **Area:** agent feature, architecture
+- **Context:** every feature already fell back to the graph when a call failed, but each call still waited for its own failure. With the API down, every click paid a full timeout. The fallback was also invisible unless it happened.
+- **Options considered:** a timeout per call only; a breaker library; a small breaker of our own, as a pure state machine held by a supervised GenServer.
+- **Choice:** `LLM.Breaker` is pure (closed, open, half-open; time passed in). `LLM.Guard` is a GenServer that holds it, the fault-injection setting and a short call log, and broadcasts each change on PubSub. `LLM.complete/2` asks the guard before a call and reports after; the call itself runs in the caller, so the guard never waits on the network. Three service failures in a row (timeout, 5xx, rate limit, network, crash) open the breaker for 20 s; then one probe decides. A bad answer resets the count (the service is up); a missing key is ignored. The person page has a dock showing the state, the calls and how each ended; in development (or with `CHAOS_CONTROLS=true`) it can inject a fault.
+- **Why:** this is the part OTP is for, and it is small enough to own: about 100 lines, every transition unit-tested without timers. Measured in the browser with an injected timeout: three calls took 1.5 s each, the fourth fell back in 0.1 s. If the guard process is down, calls go out unguarded, so the guard can never take the agent down with it. Trade-off: one breaker for the whole node, not per person; with several nodes each keeps its own.
+- **Agent's role:** the agent proposed it as a way to make the fallback visible, and wrote it with tests. Tests skip the global guard (`llm_guard: nil`) so async tests cannot open a breaker for each other; guard tests start their own.
 - **Commits:**
 - **Looking back:**
 

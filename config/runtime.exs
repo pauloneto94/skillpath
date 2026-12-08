@@ -34,6 +34,12 @@ if config_env() != :test do
   config :skillpath, :llm_simulate_failure, System.get_env("LLM_SIMULATE_FAILURE")
 end
 
+# The fault-injection controls on the page: on in development, and in
+# production only when CHAOS_CONTROLS=true (for a demo).
+if config_env() == :dev or System.get_env("CHAOS_CONTROLS") == "true" do
+  config :skillpath, :chaos_controls, true
+end
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :skillpath, SkillpathWeb.Endpoint,

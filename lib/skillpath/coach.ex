@@ -52,7 +52,8 @@ defmodule Skillpath.Coach do
     graph = Keyword.get_lazy(opts, :graph, &Graph.current/0)
     from_graph = Suggestions.from_graph(goal, graph)
 
-    with {:ok, answer} <- LLM.complete(skills_request(goal, graph), Keyword.get(opts, :llm, [])),
+    with {:ok, answer} <-
+           LLM.complete(skills_request(goal, graph), llm_opts(opts, "Suggest skills")),
          {:ok, entries} <- fetch_list(answer, "skills"),
          [_ | _] = suggestions <- valid_suggestions(entries, graph) do
       {:ok, merge(suggestions, from_graph), :agent}
@@ -166,7 +167,7 @@ defmodule Skillpath.Coach do
     graph = Keyword.get_lazy(opts, :graph, &Graph.current/0)
     request = guidance_request(step, levels, graph)
 
-    with {:ok, answer} <- LLM.complete(request, Keyword.get(opts, :llm, [])),
+    with {:ok, answer} <- LLM.complete(request, llm_opts(opts, "Coach a step")),
          {:ok, guidance} <- Guidance.from_answer(answer) do
       {:ok, guidance, :agent}
     else
@@ -219,7 +220,7 @@ defmodule Skillpath.Coach do
     graph = Keyword.get_lazy(opts, :graph, &Graph.current/0)
 
     with {:ok, answer} <-
-           LLM.complete(challenge_request(step, levels, graph), Keyword.get(opts, :llm, [])),
+           LLM.complete(challenge_request(step, levels, graph), llm_opts(opts, "Write a check")),
          {:ok, challenge} <- Challenge.from_answer(answer, step) do
       {:ok, challenge, :agent}
     else
@@ -270,7 +271,10 @@ defmodule Skillpath.Coach do
     answer = answer |> String.trim() |> String.slice(0, @max_answer)
 
     with {:ok, graded} <-
-           LLM.complete(grade_request(challenge, answer, graph), Keyword.get(opts, :llm, [])),
+           LLM.complete(
+             grade_request(challenge, answer, graph),
+             llm_opts(opts, "Grade an answer")
+           ),
          {:ok, verdict} <- Verdict.from_answer(graded) do
       {:ok, verdict, :agent}
     else
@@ -347,4 +351,6 @@ defmodule Skillpath.Coach do
     Logger.info("Coach fell back to the graph: #{inspect(reason)}")
     {:ok, value, {:fallback, reason}}
   end
+
+  defp llm_opts(opts, label), do: opts |> Keyword.get(:llm, []) |> Keyword.put_new(:label, label)
 end

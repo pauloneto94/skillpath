@@ -15,6 +15,13 @@ config :skillpath,
 # key and model are read from the environment in config/runtime.exs.
 config :skillpath, :llm_adapter, Skillpath.LLM.Anthropic
 
+# The circuit breaker around the model (see Skillpath.LLM.Guard): it opens
+# after `threshold` service failures in a row and probes again after
+# `cooldown_ms`. The fault-injection controls on the page are off unless
+# an environment turns them on.
+config :skillpath, Skillpath.LLM.Guard, threshold: 3, cooldown_ms: 20_000
+config :skillpath, :chaos_controls, false
+
 # Configure the endpoint
 config :skillpath, SkillpathWeb.Endpoint,
   url: [host: "localhost"],
