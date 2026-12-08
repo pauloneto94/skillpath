@@ -72,6 +72,22 @@ defmodule SkillpathWeb.CheckLiveTest do
     assert has_element?(view, "#proven-#{@javascript}", "Proven 86")
     assert has_element?(view, "#step-#{@node}", "Next up")
     assert has_element?(view, "#revisions", "Step proven in a check")
+
+    # The map moves on with the path.
+    assert has_element?(view, ~s(#path-map-wide-#{@javascript}[data-station=done]))
+    assert has_element?(view, ~s(#path-map-wide-#{@node}[data-station=active]))
+  end
+
+  test "the path map shows each step and the goal", %{conn: conn, user: user} do
+    {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+
+    assert has_element?(
+             view,
+             ~s(#path-map-wide-#{@javascript}[data-station=active][href="#step-#{@javascript}"])
+           )
+
+    assert has_element?(view, ~s(#path-map-narrow-#{@node}[data-station=pending]))
+    assert has_element?(view, "#path-map-wide [data-station=goal]", "Ship a Next.js app")
   end
 
   test "a low AI grade keeps the step open and offers a new question",

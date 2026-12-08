@@ -13,6 +13,7 @@ defmodule SkillpathWeb.UserLive do
 
   import SkillpathWeb.CheckComponents, only: [proof_card: 1]
   import SkillpathWeb.GuardComponents, only: [guard_dock: 1]
+  import SkillpathWeb.MapComponents, only: [path_map: 1]
 
   alias Skillpath.Coach
   alias Skillpath.Coach.{Challenge, Guidance, Verdict}
@@ -777,6 +778,7 @@ defmodule SkillpathWeb.UserLive do
 
         <.proof_card proof={@proof} />
         <.progress_card path={@path} />
+        <.path_map :if={@path.done != [] or @path.open != []} path={@path} goal={@goal} />
 
         <div class="grid gap-6 md:grid-cols-[1fr_18rem]">
           <div class="space-y-3">

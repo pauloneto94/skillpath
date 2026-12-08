@@ -160,12 +160,24 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** `LLM.Breaker` is pure (closed, open, half-open; time passed in). `LLM.Guard` is a GenServer that holds it, the fault-injection setting and a short call log, and broadcasts each change on PubSub. `LLM.complete/2` asks the guard before a call and reports after; the call itself runs in the caller, so the guard never waits on the network. Three service failures in a row (timeout, 5xx, rate limit, network, crash) open the breaker for 20 s; then one probe decides. A bad answer resets the count (the service is up); a missing key is ignored. The person page has a dock showing the state, the calls and how each ended; in development (or with `CHAOS_CONTROLS=true`) it can inject a fault.
 - **Why:** this is the part OTP is for, and it is small enough to own: about 100 lines, every transition unit-tested without timers. Measured in the browser with an injected timeout: three calls took 1.5 s each, the fourth fell back in 0.1 s. If the guard process is down, calls go out unguarded, so the guard can never take the agent down with it. Trade-off: one breaker for the whole node, not per person; with several nodes each keeps its own.
 - **Agent's role:** the agent proposed it as a way to make the fallback visible, and wrote it with tests. Tests skip the global guard (`llm_guard: nil`) so async tests cannot open a breaker for each other; guard tests start their own.
+- **Commits:** `801cc10`
+- **Looking back:**
+
+### D11. Draw the path as a metro map, laid out in pure Elixir
+
+- **When:** day 2
+- **Area:** UI
+- **Context:** the path was a long list. It did not show at a glance how far along the person is or what comes next.
+- **Options considered:** a JS graph library (vis.js, D3); a Mermaid diagram; an SVG laid out on the server.
+- **Choice:** `Paths.MapLayout` places the steps as stations on a line that winds row by row, with the goal as the last stop, and returns plain geometry. A function component draws it as SVG: done stations filled, the next one pulsing, the track flowing into it. Five stations per row on wide screens, two on phones. Each station links to its step.
+- **Why:** no JS, no new dependency, and the layout is a pure function with tests. The map is re-rendered by LiveView like any other markup, so it moves when a step is proven. Trade-off: it shows order, not the graph's branches (which skill unlocks which); that stays in the step cards.
+- **Agent's role:** the agent wrote the layout and component and checked both sizes in the browser.
 - **Commits:**
 - **Looking back:**
 
 ## Anything else
 
-- **Known limitations:** "Mark as done" is self-reported, with no check of what was learned. Effort per step is a small/medium/large guess. There are no accounts: anyone with the URL can edit any person. The installed app has no offline mode beyond an offline page.
-- **Next:** a verification question from the agent before a step counts as done; a JSON API that mirrors the UI; effort estimates from the agent, checked against the graph.
+- **Known limitations:** "Mark as done" is still there, self-reported, behind a confirmation; "Prove it" is the checked way. Without the agent, the graph grades by coverage of key points, not correctness. Effort per step is a small/medium/large guess. The circuit breaker is per node. There are no accounts: anyone with the URL can edit any person. The installed app has no offline mode beyond an offline page.
+- **Next:** spaced re-checks of proven skills; a JSON API that mirrors the UI; effort estimates from the agent, checked against the graph.
 - **Agent files:** `AGENTS.md` (with `CLAUDE.md` pointing to it), `.claude/launch.json`, and redacted session logs in `agent-logs/`, exported with `mix skillpath.session_log`.
 - **History note:** before the first push, the first ten commits were rewritten once (`git filter-branch`) to replace a work e-mail with my personal one as author. Messages, `Decision:` trailers, dates and file contents are unchanged; only the hashes changed, and the hashes above are the new ones. Nothing else was rebased or squashed.
