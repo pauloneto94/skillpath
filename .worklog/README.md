@@ -182,7 +182,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** a `step_lessons` table keeps the latest agent lesson per goal, skill and target level, in the agent's answer format. "Coach me" becomes "Open lesson" and opens it at once, with no call; "New lesson" asks the agent again and replaces it only if the agent answers. Graph lessons are not stored. A stored lesson is read back through the same validation as a fresh one, and a lesson for another target level is not offered.
 - **Why:** the lesson is the slowest and most expensive thing in the app, and people come back to it while they learn. Keying it by target level means a raised target gets a fresh lesson. Trade-off: no history of earlier lessons.
 - **Agent's role:** the agent proposed storing lessons after the D13 trade-off, and wrote the migration, the context functions, the view and the tests once the user agreed.
-- **Commits:** this commit
+- **Commits:** `b20d384`
 - **Looking back:**
 
 ## Anything else
