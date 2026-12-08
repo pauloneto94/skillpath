@@ -9,6 +9,7 @@ defmodule SkillpathWeb.GoalComponents do
   import SkillpathWeb.SkillComponents
   import SkillpathWeb.CheckComponents, only: [step_check: 1]
 
+  alias Phoenix.LiveView.JS
   alias Skillpath.Coach.Guidance
   alias Skillpath.LLM
   alias Skillpath.Paths.GapItem
@@ -175,28 +176,32 @@ defmodule SkillpathWeb.GoalComponents do
 
   attr :path, :map, required: true
 
-  @doc "Progress bar and what to do next."
+  @doc "Where the person stands on the path, in one line."
   def progress_card(assigns) do
     ~H"""
-    <div id="progress" class="space-y-3 rounded-xl border border-base-300 bg-base-100 p-5">
-      <div class="flex items-center justify-between gap-4">
-        <div>
-          <p class="text-xs uppercase tracking-wide text-base-content/60">Next up</p>
-          <p id="next-step" class="text-lg font-semibold">
-            {if @path.next, do: skill_name(@path.next.skill_id), else: "Nothing left. Goal reached!"}
-          </p>
-        </div>
-        <p class="text-3xl font-semibold tabular-nums text-primary">{@path.progress.percent}%</p>
+    <div id="progress" class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-semibold">Your path</h2>
+        <p id="progress-summary" class="text-sm text-base-content/70">
+          {@path.progress.done} of {@path.progress.total} steps done
+          <span :if={@path.next}>
+            · next:
+            <span id="next-step" class="font-medium text-base-content">{skill_name(
+              @path.next.skill_id
+            )}</span>
+          </span>
+          <span :if={!@path.next} id="next-step" class="font-medium text-success">
+            · Nothing left. Goal reached!
+          </span>
+        </p>
       </div>
-      <div
-        class="h-2 overflow-hidden rounded-full bg-base-300"
-        role="progressbar"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow={@path.progress.percent}
-      >
+      <div class="h-2 w-full overflow-hidden rounded-full bg-base-300 sm:w-48">
         <div
-          class="h-full rounded-full bg-primary transition-all duration-500"
+          class="h-full rounded-full bg-gradient-to-r from-primary to-secondary transition-all duration-700"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow={@path.progress.percent}
           style={"width: #{@path.progress.percent}%"}
         />
       </div>
@@ -214,47 +219,90 @@ defmodule SkillpathWeb.GoalComponents do
     default: nil,
     doc: "`nil`, `:loading`, or `{%Guidance{}, :agent | {:fallback, reason}}`"
 
-  @doc "An open step of the learning path. The active step is highlighted."
+  @doc """
+  An open step of the learning path. The active step is shown in full as
+  the "next up" card; later steps are compact rows that open on click
+  (and stay open while a check or guidance is on them).
+  """
   def path_step(assigns) do
-    assigns = assign(assigns, :active?, assigns.step.status == :active)
+    assigns =
+      assign(assigns,
+        active?: assigns.step.status == :active,
+        open?: assigns.step.status == :active or assigns.check != nil or assigns.guidance != nil
+      )
 
     ~H"""
-    <li id={@id} class="flex gap-4">
-      <span class={[
-        "grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold",
+    <li
+      id={@id}
+      class={[
+        "rounded-2xl border bg-base-100 transition",
         if(@active?,
-          do: "bg-primary text-primary-content",
-          else: "border border-base-300 bg-base-100"
+          do: "border-primary/60 p-5 shadow-lg shadow-primary/5 ring-1 ring-primary/20 sm:p-6",
+          else: "border-base-300 hover:border-base-content/20"
         )
-      ]}>
-        {@step.position}
-      </span>
-      <div class={[
-        "flex-1 space-y-2 rounded-xl border bg-base-100 p-4 transition",
-        if(@active?, do: "border-primary shadow-sm", else: "border-base-300")
-      ]}>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <p class="font-medium">{skill_name(@step.skill_id)}</p>
-            <span :if={@active?} class="badge badge-primary badge-sm">Next up</span>
-            <.effort_badge effort={@step.effort} />
+      ]}
+    >
+      <%= if @active? do %>
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="space-y-1">
+            <p class="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-primary">
+              <span class="relative flex size-2">
+                <span class="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-75"></span>
+                <span class="relative inline-flex size-2 rounded-full bg-primary"></span>
+              </span>
+              Next up · step {@step.position}
+            </p>
+            <h3 class="text-2xl font-semibold tracking-tight">{skill_name(@step.skill_id)}</h3>
+            <p class="flex flex-wrap items-center gap-2 text-sm text-base-content/70">
+              <.level_jump from={@step.from_level} to={@step.to_level} />
+              <.effort_badge effort={@step.effort} />
+            </p>
           </div>
-          <p class="text-sm text-base-content/70">
-            {level_label(@step.from_level)}
-            <.icon name="hero-arrow-long-right" class="size-4 align-middle" />
-            {level_label(@step.to_level)}
-          </p>
         </div>
-        <ul class="space-y-1 text-sm text-base-content/70">
-          <li :if={@step.unlocks != []} class="flex gap-2">
-            <.icon name="hero-lock-open" class="mt-0.5 size-4 shrink-0 text-primary" />
-            <span>Unlocks {Enum.map_join(@step.unlocks, ", ", &skill_name/1)}</span>
-          </li>
+      <% else %>
+        <button
+          type="button"
+          id={"toggle-step-#{@step.skill_id}"}
+          phx-click={
+            JS.toggle_class("hidden", to: "#step-body-#{@step.skill_id}")
+            |> JS.toggle_class("rotate-90", to: "#step-chevron-#{@step.skill_id}")
+          }
+          class="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left"
+          aria-controls={"step-body-#{@step.skill_id}"}
+        >
+          <span class="grid size-8 shrink-0 place-items-center rounded-full border border-base-300 text-xs font-semibold text-base-content/70">
+            {@step.position}
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate font-medium">{skill_name(@step.skill_id)}</span>
+            <span class="block text-xs text-base-content/60">
+              <.level_jump from={@step.from_level} to={@step.to_level} />
+            </span>
+          </span>
+          <.effort_badge effort={@step.effort} />
+          <span
+            id={"step-chevron-#{@step.skill_id}"}
+            class={["flex transition-transform", @open? && "rotate-90"]}
+          >
+            <.icon name="hero-chevron-right" class="size-4 text-base-content/40" />
+          </span>
+        </button>
+      <% end %>
+
+      <div
+        id={"step-body-#{@step.skill_id}"}
+        class={["space-y-3", if(@active?, do: "mt-4", else: "px-4 pb-4"), !@open? && "hidden"]}
+      >
+        <ul class="space-y-1.5 text-sm text-base-content/70">
           <li :if={@step.transfer_from != []} class="flex gap-2">
             <.icon name="hero-arrows-right-left" class="mt-0.5 size-4 shrink-0 text-success" />
             <span>
               Builds on {Enum.map_join(@step.transfer_from, ", ", &skill_name/1)}, which you already know
             </span>
+          </li>
+          <li :if={@step.unlocks != []} class="flex gap-2">
+            <.icon name="hero-lock-open" class="mt-0.5 size-4 shrink-0 text-primary" />
+            <span>Unlocks {Enum.map_join(@step.unlocks, ", ", &skill_name/1)}</span>
           </li>
           <li :for={reason <- @step.reasons} class="flex gap-2">
             <.icon name="hero-flag" class="mt-0.5 size-4 shrink-0" />
@@ -263,14 +311,34 @@ defmodule SkillpathWeb.GoalComponents do
         </ul>
         <.step_guidance skill_id={@step.skill_id} guidance={@guidance} />
         <.step_check skill_id={@step.skill_id} state={@check} last={@last_check} />
-        <div :if={@check == nil} class="flex flex-wrap justify-end gap-2">
-          <.ask_button
-            :if={@guidance == nil}
-            id={"coach-#{@step.skill_id}"}
-            event="guide_step"
-            label="Coach me"
+        <div :if={@check == nil} class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            id={"prove-#{@step.skill_id}"}
+            phx-click="start_check"
             phx-value-skill_id={@step.skill_id}
-          />
+            class={[
+              "btn gap-2",
+              if(@active?,
+                do: "btn-primary shadow-md shadow-primary/20",
+                else: "btn-primary btn-soft btn-sm"
+              )
+            ]}
+            title="Answer a question about it; a passing answer completes the step"
+          >
+            <.icon name="hero-academic-cap" class="size-5" /> Prove it
+          </button>
+          <button
+            :if={@guidance == nil}
+            type="button"
+            id={"coach-#{@step.skill_id}"}
+            phx-click="guide_step"
+            phx-value-skill_id={@step.skill_id}
+            class={["btn gap-2 btn-secondary btn-soft", !@active? && "btn-sm"]}
+            title="Ask the coach how to learn it"
+          >
+            <.icon name="hero-sparkles" class="size-4" /> Coach me
+          </button>
           <button
             type="button"
             id={"complete-#{@step.skill_id}"}
@@ -278,23 +346,26 @@ defmodule SkillpathWeb.GoalComponents do
             phx-value-skill_id={@step.skill_id}
             phx-disable-with="Saving..."
             data-confirm={"Mark #{skill_name(@step.skill_id)} as done without a check?"}
-            class="btn btn-ghost btn-sm"
+            class="btn btn-ghost btn-sm ml-auto text-base-content/60"
           >
-            <.icon name="hero-check" class="size-4" />
-            {if @active?, do: "Mark as done", else: "I already know this"}
-          </button>
-          <button
-            type="button"
-            id={"prove-#{@step.skill_id}"}
-            phx-click="start_check"
-            phx-value-skill_id={@step.skill_id}
-            class={["btn btn-sm", if(@active?, do: "btn-primary", else: "btn-primary btn-soft")]}
-          >
-            <.icon name="hero-academic-cap" class="size-4" /> Prove it
+            {if @active?, do: "Skip the check", else: "I already know this"}
           </button>
         </div>
       </div>
     </li>
+    """
+  end
+
+  attr :from, :integer, required: true
+  attr :to, :integer, required: true
+
+  defp level_jump(assigns) do
+    ~H"""
+    <span class="inline-flex items-center gap-1">
+      {level_label(@from)}
+      <.icon name="hero-arrow-long-right" class="size-3.5" />
+      <span class="font-medium text-base-content/80">{level_label(@to)}</span>
+    </span>
     """
   end
 

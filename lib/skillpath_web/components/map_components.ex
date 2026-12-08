@@ -19,12 +19,12 @@ defmodule SkillpathWeb.MapComponents do
     steps = assigns.path.done ++ assigns.path.open
 
     assigns =
-      assign(assigns, wide: MapLayout.layout(steps, 5), narrow: MapLayout.layout(steps, 2))
+      assign(assigns, wide: MapLayout.layout(steps, 7), narrow: MapLayout.layout(steps, 2))
 
     ~H"""
     <figure
       id="path-map"
-      class="overflow-hidden rounded-xl border border-base-300 bg-base-100 p-3 sm:p-5"
+      class="order-last overflow-hidden rounded-xl border border-base-300 bg-base-100 p-3 sm:order-none sm:p-5"
     >
       <figcaption class="sr-only">
         Map of the learning path: {length(@path.done)} done, {length(@path.open)} to go.

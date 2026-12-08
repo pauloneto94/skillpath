@@ -17,6 +17,34 @@ defmodule SkillpathWeb.UserLiveTest do
     %{user: user_fixture(%{name: "Ann"})}
   end
 
+  describe "tabs" do
+    test "without a goal the page opens on the goal tab", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+      assert has_element?(view, "#tab-link-goal[aria-current=page]")
+      assert has_element?(view, "#tab-journey.hidden")
+      refute has_element?(view, "#tab-goal.hidden")
+    end
+
+    test "the tab is kept in the URL, and saving a goal shows the journey",
+         %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}?tab=skills")
+      refute has_element?(view, "#tab-skills.hidden")
+
+      view |> element("#tab-link-goal") |> render_click()
+      assert_patch(view, ~p"/users/#{user}?tab=goal")
+
+      view |> element("#set-goal") |> render_click()
+
+      view
+      |> form("#goal-form", goal: %{kind: "project", title: "Ship a Next.js app"})
+      |> render_submit()
+
+      assert_patch(view, ~p"/users/#{user}")
+      refute has_element?(view, "#tab-journey.hidden")
+      assert has_element?(view, "#path-steps li[id^=step-]")
+    end
+  end
+
   test "adds a skill to the profile", %{conn: conn, user: user} do
     {:ok, view, _html} = live(conn, ~p"/users/#{user}")
 

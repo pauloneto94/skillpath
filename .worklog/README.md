@@ -146,7 +146,7 @@ The first command should list the commits for that decision. The second should s
 - **Context:** "Mark as done" was self-reported, and the agent only summarised steps. Progress should mean something, and the agent should do work the graph cannot.
 - **Options considered:** keep self-reporting; a fixed quiz bank per skill; an agent-written question graded by the agent, with a graph fallback.
 - **Choice:** "Prove it" on each open step. The agent writes one scenario question at the target level, with hidden key points; the person answers in their own words; the agent grades 0–100. The outcome comes from the score by fixed thresholds in code (70 pass, 40 partial), never from the model. A pass completes the step (revision `step_proven`); a partial pass raises the level by one and keeps the step open (`partial_credit`); a fail changes nothing. Each check is stored with its score and who graded it. Without the agent, the graph writes the question from the skill and its sub-skills, and grades by key-point coverage, labelled as such. "Mark as done" stays, behind a confirmation.
-- **Why:** a quiz bank for 1,400 skills is not possible in two days, and graph-only questions are generic; the agent makes the check specific. Thresholds in code keep the agent from passing a weak answer. The answer is untrusted input, so it is sent as tagged data and the prompt says to score attempts to steer the grade as 0. Trade-off: the graph grade checks coverage, not correctness, and says so on screen.
+- **Why:** a hand-written quiz bank for every skill and level is not possible in two days, and graph-only questions are generic; the agent makes the check specific. Thresholds in code keep the agent from passing a weak answer. The answer is untrusted input, so it is sent as tagged data and the prompt says to score attempts to steer the grade as 0. Trade-off: the graph grade checks coverage, not correctness, and says so on screen.
 - **Agent's role:** the agent designed the flow and wrote it with tests (thresholds, prompt injection, each outcome, the full UI flow with and without the AI). A test caught that partial credit changed a level but left no history entry, since the list of steps did not change; partial credit now always records a revision.
 - **Commits:** `495ffa0`
 - **Looking back:**
@@ -169,10 +169,22 @@ The first command should list the commits for that decision. The second should s
 - **Area:** UI
 - **Context:** the path was a long list. It did not show at a glance how far along the person is or what comes next.
 - **Options considered:** a JS graph library (vis.js, D3); a Mermaid diagram; an SVG laid out on the server.
-- **Choice:** `Paths.MapLayout` places the steps as stations on a line that winds row by row, with the goal as the last stop, and returns plain geometry. A function component draws it as SVG: done stations filled, the next one pulsing, the track flowing into it. Five stations per row on wide screens, two on phones. Each station links to its step.
+- **Choice:** `Paths.MapLayout` places the steps as stations on a line that winds row by row, with the goal as the last stop, and returns plain geometry. A function component draws it as SVG: done stations filled, the next one pulsing, the track flowing into it. Seven stations per row on wide screens, two on phones. Each station links to its step.
 - **Why:** no JS, no new dependency, and the layout is a pure function with tests. The map is re-rendered by LiveView like any other markup, so it moves when a step is proven. Trade-off: it shows order, not the graph's branches (which skill unlocks which); that stays in the step cards.
 - **Agent's role:** the agent wrote the layout and component and checked both sizes in the browser.
 - **Commits:** `3b34ad5`
+- **Looking back:**
+
+### D12. Organise the person page around the journey, in tabs
+
+- **When:** day 2
+- **Area:** UI
+- **Context:** the person page had grown to one 4,500 px scroll: profile forms first, the next step and "Prove it" at the very bottom, the same skills listed twice (gap and path), and three identical buttons on every step.
+- **Options considered:** keep one page and reorder it; split it into tabs; separate pages per section.
+- **Choice:** three tabs on one LiveView, kept in the URL (`?tab=skills`, `?tab=goal`): **Journey** (the next step as a large card with "Prove it" and "Coach me", the map, later steps as compact rows that open on click, done steps, history), **My skills** and **Goal** (goal and gap editing). A header shows the person, the goal and a progress ring. The people list shows each person's goal and progress.
+- **Why:** the page should answer "what do I do now?" first, and editing is occasional. Tabs are hidden panels rather than separate renders, so streams keep their items and every element keeps its id; no test had to change. The row toggles use `JS` commands, which LiveView keeps across server updates. Trade-off: the gap and the path are no longer side by side.
+- **Agent's role:** the agent reviewed the old page in the browser, proposed two layouts (the user chose tabs), built it and checked it at desktop and phone widths. On the phone the map moves below the steps so the next step stays near the top.
+- **Commits:**
 - **Looking back:**
 
 ## Anything else

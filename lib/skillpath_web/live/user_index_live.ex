@@ -3,12 +3,16 @@ defmodule SkillpathWeb.UserIndexLive do
 
   use SkillpathWeb, :live_view
 
-  alias Skillpath.Profiles
+  alias Skillpath.{Goals, Paths, Profiles}
   alias Skillpath.Profiles.User
 
   @impl true
   def mount(_params, _session, socket) do
-    users = Profiles.list_users()
+    users =
+      for user <- Profiles.list_users() do
+        goal = Goals.get_goal(user)
+        Map.merge(user, %{goal: goal, summary: Paths.summary(goal)})
+      end
 
     {:ok,
      socket
@@ -37,11 +41,28 @@ defmodule SkillpathWeb.UserIndexLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <section class="space-y-2">
-        <h1 class="text-3xl font-semibold tracking-tight">Where do you want to go next?</h1>
-        <p class="text-base-content/70">
-          Describe what you know, pick a goal, and get a learning path built on the skill graph.
+      <section class="space-y-3 rounded-3xl border border-base-300 bg-gradient-to-br from-primary/10 via-base-100 to-secondary/10 p-6 sm:p-10">
+        <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">
+          Where do you want to go next?
+        </h1>
+        <p class="max-w-2xl text-base-content/70">
+          Tell us what you know and where you want to be. Skillpath maps the gap on a skill graph,
+          lays out the path, and an AI coach checks each step before it counts.
         </p>
+        <ol class="flex flex-wrap gap-x-6 gap-y-2 pt-2 text-sm text-base-content/80">
+          <li class="flex items-center gap-2">
+            <span class="grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-content">1</span>
+            Add your skills
+          </li>
+          <li class="flex items-center gap-2">
+            <span class="grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-content">2</span>
+            Pick a goal
+          </li>
+          <li class="flex items-center gap-2">
+            <span class="grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-content">3</span>
+            Prove each step
+          </li>
+        </ol>
       </section>
 
       <div class="grid gap-8 md:grid-cols-[1fr_20rem]">
@@ -57,17 +78,38 @@ defmodule SkillpathWeb.UserIndexLive do
             <li :for={{id, user} <- @streams.users} id={id}>
               <.link
                 navigate={~p"/users/#{user}"}
-                class="group flex items-center justify-between rounded-xl border border-base-300 bg-base-100 p-4 transition hover:border-primary hover:shadow-sm"
+                class="group flex items-center gap-4 rounded-2xl border border-base-300 bg-base-100 p-4 transition hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5"
               >
-                <div>
-                  <p class="font-medium">{user.name}</p>
-                  <p class="text-sm text-base-content/60">
-                    {user.headline || "No headline"} · {length(user.skills)} skills
+                <span class="grid size-12 shrink-0 place-items-center rounded-xl bg-primary/10 font-semibold text-primary transition group-hover:bg-primary group-hover:text-primary-content">
+                  {initials(user.name)}
+                </span>
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <p class="font-medium">{user.name}</p>
+                    <p class="text-xs text-base-content/60">{length(user.skills)} skills</p>
+                  </div>
+                  <p class="truncate text-sm text-base-content/60">
+                    <%= if user.goal do %>
+                      <.icon name="hero-flag" class="size-3.5 text-primary" /> {user.goal.title}
+                    <% else %>
+                      {user.headline || "No goal yet"}
+                    <% end %>
                   </p>
+                  <div :if={user.goal} class="flex items-center gap-2">
+                    <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-base-300">
+                      <div
+                        class="h-full rounded-full bg-gradient-to-r from-primary to-secondary"
+                        style={"width: #{user.summary.progress.percent}%"}
+                      />
+                    </div>
+                    <span class="text-xs tabular-nums text-base-content/60">
+                      {user.summary.progress.percent}%
+                    </span>
+                  </div>
                 </div>
                 <.icon
                   name="hero-chevron-right"
-                  class="size-5 text-base-content/40 transition group-hover:translate-x-0.5 group-hover:text-primary"
+                  class="size-5 shrink-0 text-base-content/40 transition group-hover:translate-x-0.5 group-hover:text-primary"
                 />
               </.link>
             </li>
@@ -93,5 +135,9 @@ defmodule SkillpathWeb.UserIndexLive do
       </div>
     </Layouts.app>
     """
+  end
+
+  defp initials(name) do
+    name |> String.split() |> Enum.take(2) |> Enum.map_join(&String.first/1) |> String.upcase()
   end
 end

@@ -78,6 +78,13 @@ defmodule Skillpath.Paths do
     }
   end
 
+  @doc "Progress and next step of a goal's path, for a list of people."
+  @spec summary(Goal.t() | nil) :: %{progress: map(), next: PathStep.t() | nil}
+  def summary(goal) do
+    path = get_path(goal)
+    %{progress: path.progress, next: path.next}
+  end
+
   @doc """
   Re-plans the path from the current profile and goal and stores it.
   Returns the revision recorded for this change, or `nil` when the path

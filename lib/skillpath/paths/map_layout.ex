@@ -15,7 +15,7 @@ defmodule Skillpath.Paths.MapLayout do
   """
 
   @gap_x 150
-  @gap_y 120
+  @gap_y 105
   @pad_x 70
   @pad_y 50
 
