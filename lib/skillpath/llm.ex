@@ -27,7 +27,8 @@ defmodule Skillpath.LLM do
           required(:system) => String.t(),
           required(:prompt) => String.t(),
           required(:schema) => map(),
-          optional(:max_tokens) => pos_integer()
+          optional(:max_tokens) => pos_integer(),
+          optional(:timeout_ms) => pos_integer()
         }
 
   @type error ::

@@ -177,12 +177,24 @@ defmodule Skillpath.Coach do
 
   defp guidance_request(step, levels, graph) do
     name = Graph.get!(step.skill_id, graph).name
+    string = %{type: "string"}
+    strings = %{type: "array", items: string}
 
     %{
       system: """
-      You are a learning coach. Give short, concrete advice for one step of a learning path.
-      Relate the step to skills the person already knows when that helps.
-      Do not name paid courses or links. Plain text, no markdown.
+      You are a patient, practical tutor. Write a short lesson that lets the person actually
+      learn one step of their learning path, not just a plan.
+
+      - Teach at the step's target level, starting from what the person already knows.
+        Compare with skills they have whenever that makes an idea click.
+      - Every key idea gets a plain explanation and a concrete example. For a programming
+        skill the example is a short, correct, runnable snippet (set example_is_code); for
+        other skills it is a realistic scenario.
+      - Be specific to this skill. No filler, no motivational talk.
+      - Name official documentation or well-known free material by title only. No links,
+        no paid courses.
+      - Plain text in every field. No markdown, no code fences: code goes only in an
+        example field, as raw code with line breaks.
       """,
       prompt: """
       Step: take #{name} from #{level_text(step.from_level)} to #{level_text(step.to_level)}.
@@ -190,17 +202,48 @@ defmodule Skillpath.Coach do
       Builds on: #{names_or_none(step.transfer_from, graph)}
       Unlocks later in the path: #{names_or_none(step.unlocks, graph)}
 
-      Answer with a summary of at most two sentences, two to four actions,
-      and one sentence saying how the person will know the step is done.
+      Write the lesson:
+      - summary: what #{name} is and why it matters here, in two or three sentences
+      - bridge: how what they already know carries over, and what is different (or empty)
+      - concepts: three to five key ideas, each with name, explanation (two to four
+        sentences), example and example_is_code
+      - walkthrough: four to seven steps of a small worked example they can follow
+      - pitfalls: two to four common mistakes, each with how to avoid it
+      - exercise: one practice task that fits in an hour or two, with what to hand in
+      - actions: two to four next actions after the exercise
+      - resources: one to three official docs or free references, by title
+      - done_when: one sentence saying how they will know the step is done
       """,
+      max_tokens: 8_000,
+      timeout_ms: 90_000,
       schema: %{
         type: "object",
         properties: %{
-          summary: %{type: "string"},
-          actions: %{type: "array", items: %{type: "string"}},
-          done_when: %{type: "string"}
+          summary: string,
+          bridge: string,
+          concepts: %{
+            type: "array",
+            items: %{
+              type: "object",
+              properties: %{
+                name: string,
+                explanation: string,
+                example: string,
+                example_is_code: %{type: "boolean"}
+              },
+              required: ["name", "explanation", "example", "example_is_code"],
+              additionalProperties: false
+            }
+          },
+          walkthrough: strings,
+          pitfalls: strings,
+          exercise: string,
+          actions: strings,
+          resources: strings,
+          done_when: string
         },
-        required: ["summary", "actions", "done_when"],
+        required:
+          ~w(summary bridge concepts walkthrough pitfalls exercise actions resources done_when),
         additionalProperties: false
       }
     }

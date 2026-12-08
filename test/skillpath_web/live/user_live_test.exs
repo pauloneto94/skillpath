@@ -280,7 +280,26 @@ defmodule SkillpathWeb.UserLiveTest do
         {:ok,
          %{
            "summary" => "Start with the language itself.",
-           "actions" => ["Write ten small functions"],
+           "bridge" => "",
+           "concepts" => [
+             %{
+               "name" => "Functions",
+               "explanation" => "Functions are values.",
+               "example" => "const add = (a, b) => a + b",
+               "example_is_code" => true
+             },
+             %{
+               "name" => "Arrays",
+               "explanation" => "Arrays hold lists.",
+               "example" => "",
+               "example_is_code" => false
+             }
+           ],
+           "walkthrough" => [],
+           "pitfalls" => [],
+           "exercise" => "Write ten small functions",
+           "actions" => [],
+           "resources" => [],
            "done_when" => "You can read most JavaScript code."
          }}
       )
@@ -290,6 +309,10 @@ defmodule SkillpathWeb.UserLiveTest do
 
       assert has_element?(view, "#guidance-#{@javascript}[data-source=agent]", "AI guidance")
       assert has_element?(view, "#guidance-#{@javascript}", "Write ten small functions")
+      assert has_element?(view, "#guidance-#{@javascript} pre code", "const add")
+
+      view |> element("#close-guidance-#{@javascript}") |> render_click()
+      refute has_element?(view, "#guidance-#{@javascript}")
     end
   end
 end

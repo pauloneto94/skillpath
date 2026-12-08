@@ -1,36 +1,70 @@
 defmodule Skillpath.Coach.Guidance do
   @moduledoc """
-  Advice for one step of a learning path: what the step is about, a few
-  things to do, and how to tell it is done.
+  A short lesson for one step of a learning path, written for the
+  person: what the skill is and why it matters, how it relates to what
+  they already know, the key ideas with an example each, a worked
+  walkthrough, common mistakes, a practice exercise, a plan and how to
+  tell the step is done.
 
-  Built either from the agent's answer (`from_answer/1`, which rejects
-  anything incomplete) or from the graph alone (`from_graph/2`).
+  Built either from the agent's answer (`from_answer/1`, which rejects a
+  lesson without its core: overview, at least two key ideas, an
+  exercise and a finish line) or from the graph alone (`from_graph/2`),
+  which can only point at the parts of the skill, not teach them.
   """
 
+  alias Skillpath.Coach.Guidance.Concept
   alias Skillpath.Graph
   alias Skillpath.Profiles.UserSkill
 
-  @enforce_keys [:summary, :actions, :done_when]
-  defstruct @enforce_keys
+  @enforce_keys [:summary, :concepts, :exercise, :done_when]
+  defstruct [
+    :summary,
+    :exercise,
+    :done_when,
+    bridge: "",
+    concepts: [],
+    walkthrough: [],
+    pitfalls: [],
+    actions: [],
+    resources: []
+  ]
 
-  @type t :: %__MODULE__{summary: String.t(), actions: [String.t()], done_when: String.t()}
+  @type t :: %__MODULE__{
+          summary: String.t(),
+          bridge: String.t(),
+          concepts: [Concept.t()],
+          walkthrough: [String.t()],
+          pitfalls: [String.t()],
+          exercise: String.t(),
+          actions: [String.t()],
+          resources: [String.t()],
+          done_when: String.t()
+        }
 
-  @max_actions 5
-  @max_length 400
+  @max_items 6
+  @max_text 900
+  @max_example 1_500
 
-  @doc "Guidance from the agent's decoded answer."
+  @doc "A lesson from the agent's decoded answer."
   @spec from_answer(map()) :: {:ok, t()} | {:error, :invalid_shape}
-  def from_answer(%{"summary" => summary, "actions" => actions, "done_when" => done_when})
-      when is_list(actions) do
-    actions = for action <- actions, text?(action), do: clip(action)
+  def from_answer(%{} = answer) do
+    concepts = answer |> Map.get("concepts") |> list() |> Enum.flat_map(&concept/1)
 
-    if text?(summary) and text?(done_when) and actions != [] do
-      {:ok,
-       %__MODULE__{
-         summary: clip(summary),
-         actions: Enum.take(actions, @max_actions),
-         done_when: clip(done_when)
-       }}
+    lesson = %__MODULE__{
+      summary: text(answer["summary"]),
+      bridge: text(answer["bridge"]),
+      concepts: Enum.take(concepts, @max_items),
+      walkthrough: texts(answer["walkthrough"]),
+      pitfalls: texts(answer["pitfalls"]),
+      exercise: text(answer["exercise"]),
+      actions: texts(answer["actions"]),
+      resources: texts(answer["resources"]),
+      done_when: text(answer["done_when"])
+    }
+
+    if lesson.summary != "" and length(lesson.concepts) >= 2 and lesson.exercise != "" and
+         lesson.done_when != "" do
+      {:ok, lesson}
     else
       {:error, :invalid_shape}
     end
@@ -39,8 +73,8 @@ defmodule Skillpath.Coach.Guidance do
   def from_answer(_answer), do: {:error, :invalid_shape}
 
   @doc """
-  Guidance from the graph alone: what the step builds on, what it
-  unlocks, and generic actions for the level it aims at.
+  A lesson from the graph alone: what the step builds on and unlocks,
+  the sub-skills to cover, and a generic plan for the target level.
   """
   @spec from_graph(map(), Graph.t()) :: t()
   def from_graph(step, graph \\ Graph.current()) do
@@ -53,7 +87,6 @@ defmodule Skillpath.Coach.Guidance do
     summary =
       [
         start_line(name, from, to),
-        transfer_names != [] && "Lean on #{join(transfer_names)}: much of it carries over.",
         unlocks != [] && "Finishing it unlocks #{join(Graph.names(unlocks, graph))}."
       ]
       |> Enum.filter(&is_binary/1)
@@ -61,16 +94,48 @@ defmodule Skillpath.Coach.Guidance do
 
     %__MODULE__{
       summary: summary,
+      bridge:
+        if(transfer_names != [],
+          do: "Lean on #{join(transfer_names)}: much of it carries over to #{name}.",
+          else: ""
+        ),
+      concepts: graph_concepts(id, name, graph),
+      exercise: exercise(name, to),
       actions: actions(name, to) ++ compare_action(name, transfer_names),
       done_when:
         "You would rate yourself #{level(to)} in #{name}, and can point to something you built with it."
     }
   end
 
+  defp graph_concepts(id, name, graph) do
+    case Graph.children(id, graph) do
+      [] ->
+        []
+
+      children ->
+        for child <- Enum.take(children, 4) do
+          %Concept{
+            name: child.name,
+            explanation:
+              "Part of #{name} in the skill graph. Learn what it is for, then try it in a small example."
+          }
+        end
+    end
+  end
+
   defp start_line(name, 0, _to), do: "#{name} is new to you: start with the fundamentals."
 
   defp start_line(name, from, to),
     do: "You already use #{name}; this step takes you from #{level(from)} to #{level(to)}."
+
+  defp exercise(name, to) when to <= 2,
+    do: "Build the smallest thing that uses #{name} end to end, and explain each part out loud."
+
+  defp exercise(name, 3),
+    do: "Add #{name} to a small project of your own, and handle one error case on purpose."
+
+  defp exercise(name, _to),
+    do: "Take a piece of real work that uses #{name}, find one weakness and fix it."
 
   defp actions(name, to) when to <= 2 do
     [
@@ -98,12 +163,44 @@ defmodule Skillpath.Coach.Guidance do
   defp compare_action(name, [known | _]),
     do: ["Write down what #{known} and #{name} do differently."]
 
+  defp concept(%{"name" => name, "explanation" => explanation} = raw) do
+    example = raw |> Map.get("example") |> clip(@max_example, trim: false)
+
+    if text?(name) and text?(explanation) do
+      [
+        %Concept{
+          name: text(name),
+          explanation: text(explanation),
+          example: String.trim(example, "\n"),
+          code?: raw["example_is_code"] == true and String.trim(example) != ""
+        }
+      ]
+    else
+      []
+    end
+  end
+
+  defp concept(_raw), do: []
+
   defp level(0), do: "New"
   defp level(level), do: UserSkill.level_name(level)
 
   defp join(names), do: Enum.join(names, ", ")
 
+  defp list(value) when is_list(value), do: value
+  defp list(_value), do: []
+
+  defp texts(value),
+    do: value |> list() |> Enum.filter(&text?/1) |> Enum.map(&text/1) |> Enum.take(@max_items)
+
+  defp text(value), do: clip(value, @max_text, trim: true)
+
   defp text?(value), do: is_binary(value) and String.trim(value) != ""
 
-  defp clip(text), do: text |> String.trim() |> String.slice(0, @max_length)
+  defp clip(value, max, trim: trim?) when is_binary(value) do
+    value = if trim?, do: String.trim(value), else: value
+    String.slice(value, 0, max)
+  end
+
+  defp clip(_value, _max, _opts), do: ""
 end

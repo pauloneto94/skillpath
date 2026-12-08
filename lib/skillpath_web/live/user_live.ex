@@ -196,6 +196,10 @@ defmodule SkillpathWeb.UserLive do
     end
   end
 
+  def handle_event("close_guidance", %{"skill_id" => skill_id}, socket) do
+    {:noreply, put_guidance(socket, String.to_integer(skill_id), nil)}
+  end
+
   ## Checks ("Prove it")
 
   def handle_event("start_check", %{"skill_id" => skill_id}, socket) do

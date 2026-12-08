@@ -4,6 +4,7 @@ defmodule Skillpath.CoachTest do
 
   alias Skillpath.Coach
   alias Skillpath.Coach.Guidance
+  alias Skillpath.Coach.Guidance.Concept
   alias Skillpath.Goals.Suggestions
   alias Skillpath.LLM.Fake
 
@@ -128,17 +129,63 @@ defmodule Skillpath.CoachTest do
       unlocks: []
     }
 
-    test "returns the agent's guidance" do
-      answer =
-        {:ok,
-         %{
-           "summary" => "Next.js adds routing and rendering on top of React.",
-           "actions" => ["Build a two-page app", "  ", "Add an API route"],
-           "done_when" => "You can deploy a small app with server rendering."
-         }}
+    @lesson %{
+      "summary" => "Next.js adds routing and rendering on top of React.",
+      "bridge" => "Your React components work unchanged.",
+      "concepts" => [
+        %{
+          "name" => "File-based routing",
+          "explanation" => "Each file in app/ is a route.",
+          "example" =>
+            "// app/about/page.tsx\nexport default function Page() {\n  return <h1>About</h1>\n}\n",
+          "example_is_code" => true
+        },
+        %{
+          "name" => "Server components",
+          "explanation" => "Components render on the server by default.",
+          "example" => "A product page that reads prices from the database.",
+          "example_is_code" => false
+        },
+        %{"name" => " ", "explanation" => "dropped: no name"}
+      ],
+      "walkthrough" => ["Create the app", "Add a page"],
+      "pitfalls" => ["Using browser APIs in a server component"],
+      "exercise" => "Build a two-page blog.",
+      "actions" => ["Build a two-page app", "  ", "Add an API route"],
+      "resources" => ["Next.js docs: Getting started"],
+      "done_when" => "You can deploy a small app with server rendering."
+    }
 
-      assert {:ok, %Guidance{actions: ["Build a two-page app", "Add an API route"]}, :agent} =
-               Coach.guide_step(@step, %{@react => 4}, answering(answer))
+    test "returns the agent's lesson, dropping empty parts" do
+      assert {:ok, %Guidance{} = lesson, :agent} =
+               Coach.guide_step(@step, %{@react => 4}, answering({:ok, @lesson}))
+
+      assert lesson.actions == ["Build a two-page app", "Add an API route"]
+      assert [%Concept{code?: true} = routing, %Concept{code?: false}] = lesson.concepts
+      assert routing.example =~ "export default function Page()"
+      assert lesson.exercise == "Build a two-page blog."
+    end
+
+    test "rejects a lesson without enough key ideas or an exercise" do
+      for broken <- [
+            Map.put(@lesson, "concepts", Enum.take(@lesson["concepts"], 1)),
+            Map.put(@lesson, "exercise", "")
+          ] do
+        assert {:ok, _graph_lesson, {:fallback, :invalid_shape}} =
+                 Coach.guide_step(@step, %{}, answering({:ok, broken}))
+      end
+    end
+
+    test "asks for more time and room than a short answer" do
+      respond = fn request ->
+        send(self(), {:request, request})
+        {:error, :timeout}
+      end
+
+      Coach.guide_step(@step, %{}, llm: [adapter: Fake, respond: respond])
+
+      assert_received {:request, %{timeout_ms: timeout, max_tokens: tokens}}
+      assert timeout > 30_000 and tokens >= 4_000
     end
 
     test "passes what the person knows to the agent" do
@@ -160,7 +207,8 @@ defmodule Skillpath.CoachTest do
                Coach.guide_step(@step, %{}, answering(answer))
 
       assert guidance.summary =~ "Next.js is new to you"
-      assert guidance.summary =~ "React.js"
+      assert guidance.bridge =~ "React.js"
+      assert guidance.exercise =~ "Next.js"
     end
 
     test "falls back to graph guidance when the call fails" do

@@ -187,6 +187,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** `3939051`
 - **Looking back:**
 
+### D13. "Coach me" writes a lesson, not a summary
+
+- **When:** day 2
+- **Area:** agent feature
+- **Context:** "Coach me" answered in two sentences and a few actions. Nobody could learn anything from it.
+- **Options considered:** longer free text; links to outside material; a structured lesson.
+- **Choice:** the agent writes a structured lesson: overview, what carries over from the person's skills, three to five key ideas each with an explanation and an example (runnable code for programming skills), a walkthrough, common mistakes, a practice task, next actions, free references by title, and when the step is done. A lesson without its core (overview, two key ideas, an exercise, a finish line) is rejected and the graph version is shown. Lessons get 8,000 output tokens and 90 s (`timeout_ms` on the request) instead of the 30 s default.
+- **Why:** structure lets the page show code as code and keep every section in its place, and lets the app reject a thin answer. The first real call took 29 s, just under the old timeout, so the longer limit is needed. No links, because the model cannot check them. Trade-off: the lesson is not stored, so reopening it costs another call.
+- **Agent's role:** the agent wrote the prompt, schema, validation and view, then ran one real call to check length, timing and rendering.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 - **Known limitations:** "Mark as done" is still there, self-reported, behind a confirmation; "Prove it" is the checked way. Without the agent, the graph grades by coverage of key points, not correctness. Effort per step is a small/medium/large guess. The circuit breaker is per node. There are no accounts: anyone with the URL can edit any person. The installed app has no offline mode beyond an offline page.

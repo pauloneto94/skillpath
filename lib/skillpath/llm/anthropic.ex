@@ -11,7 +11,8 @@ defmodule Skillpath.LLM.Anthropic do
 
     * `:api_key` — from `ANTHROPIC_API_KEY`; never logged or stored
     * `:model` — from `LLM_MODEL`, default `claude-opus-5-5`
-    * `:receive_timeout` — milliseconds, default 30 000
+    * `:receive_timeout` — milliseconds, default 30 000; a request can
+      ask for more with `timeout_ms`
     * `:retry_delay_ms` — wait before the single retry, default 1 000
     * `:req_options` — extra Req options (tests plug in `Req.Test`)
 
@@ -39,6 +40,8 @@ defmodule Skillpath.LLM.Anthropic do
 
     case Keyword.get(config, :api_key) do
       key when is_binary(key) and key != "" ->
+        config = put_timeout(config, request)
+
         request
         |> body(Keyword.get(config, :model) || @default_model)
         |> post(key, config)
@@ -48,6 +51,12 @@ defmodule Skillpath.LLM.Anthropic do
         {:error, :not_configured}
     end
   end
+
+  # A request may ask for more time than the default (a long answer).
+  defp put_timeout(config, %{timeout_ms: ms}) when is_integer(ms),
+    do: Keyword.put(config, :receive_timeout, ms)
+
+  defp put_timeout(config, _request), do: config
 
   defp body(request, model) do
     %{
