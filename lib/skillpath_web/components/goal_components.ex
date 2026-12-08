@@ -219,6 +219,8 @@ defmodule SkillpathWeb.GoalComponents do
     default: nil,
     doc: "`nil`, `:loading`, or `{%Guidance{}, :agent | {:fallback, reason}}`"
 
+  attr :saved_lesson?, :boolean, default: false, doc: "the coach's lesson is stored"
+
   @doc """
   An open step of the learning path. The active step is shown in full as
   the "next up" card; later steps are compact rows that open on click
@@ -309,7 +311,7 @@ defmodule SkillpathWeb.GoalComponents do
             <span>{reason}</span>
           </li>
         </ul>
-        <.step_guidance skill_id={@step.skill_id} guidance={@guidance} />
+        <.step_guidance skill_id={@step.skill_id} guidance={@guidance} saved?={@saved_lesson?} />
         <.step_check skill_id={@step.skill_id} state={@check} last={@last_check} />
         <div :if={@check == nil} class="flex flex-wrap items-center gap-2">
           <button
@@ -335,9 +337,17 @@ defmodule SkillpathWeb.GoalComponents do
             phx-click="guide_step"
             phx-value-skill_id={@step.skill_id}
             class={["btn gap-2 btn-secondary btn-soft", !@active? && "btn-sm"]}
-            title="Ask the coach how to learn it"
+            title={
+              if @saved_lesson?,
+                do: "Open the lesson the coach wrote",
+                else: "Ask the coach for a lesson on it"
+            }
           >
-            <.icon name="hero-sparkles" class="size-4" /> Coach me
+            <%= if @saved_lesson? do %>
+              <.icon name="hero-book-open" class="size-4" /> Open lesson
+            <% else %>
+              <.icon name="hero-sparkles" class="size-4" /> Coach me
+            <% end %>
           </button>
           <button
             type="button"
@@ -371,6 +381,7 @@ defmodule SkillpathWeb.GoalComponents do
 
   attr :skill_id, :integer, required: true
   attr :guidance, :any, required: true
+  attr :saved?, :boolean, default: false
 
   defp step_guidance(%{guidance: nil} = assigns), do: ~H""
 
@@ -414,6 +425,23 @@ defmodule SkillpathWeb.GoalComponents do
           <span class="badge badge-secondary badge-soft gap-1">
             <.icon name="hero-sparkles" class="size-3" /> AI guidance · lesson
           </span>
+          <span
+            :if={@saved?}
+            id={"lesson-saved-#{@skill_id}"}
+            class="flex items-center gap-1 text-xs text-base-content/60"
+          >
+            <.icon name="hero-bookmark" class="size-3.5" /> Saved
+          </span>
+          <button
+            type="button"
+            id={"new-lesson-#{@skill_id}"}
+            phx-click="new_lesson"
+            phx-value-skill_id={@skill_id}
+            class="btn btn-ghost btn-xs gap-1 text-secondary"
+            title="Ask the coach to write a new lesson"
+          >
+            <.icon name="hero-arrow-path" class="size-3.5" /> New lesson
+          </button>
         <% else %>
           <span class="badge badge-warning badge-soft gap-1">
             <.icon name="hero-exclamation-triangle" class="size-3" />

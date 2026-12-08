@@ -21,6 +21,7 @@ defmodule SkillpathWeb.UserLive do
   alias Skillpath.Goals.{Catalog, Goal, GoalSkill}
   alias Skillpath.LLM.Guard
   alias Skillpath.Paths
+  alias Skillpath.Paths.PathStep
   alias Skillpath.Profiles
   alias Skillpath.Profiles.UserSkill
 
@@ -179,21 +180,18 @@ defmodule SkillpathWeb.UserLive do
 
   def handle_event("ask_agent", _params, socket), do: {:noreply, ask_agent_for_skills(socket)}
 
+  # A saved lesson opens at once; otherwise the coach writes one.
   def handle_event("guide_step", %{"skill_id" => skill_id}, socket) do
     skill_id = String.to_integer(skill_id)
 
-    case open_step(socket, skill_id) do
-      nil ->
-        {:noreply, socket}
-
-      step ->
-        levels = skill_levels(socket)
-
-        {:noreply,
-         socket
-         |> put_guidance(skill_id, :loading)
-         |> start_async({:guidance, skill_id}, fn -> Coach.guide_step(step, levels) end)}
+    case socket.assigns.lessons do
+      %{^skill_id => lesson} -> {:noreply, put_guidance(socket, skill_id, {lesson, :agent})}
+      _none -> {:noreply, write_lesson(socket, skill_id)}
     end
+  end
+
+  def handle_event("new_lesson", %{"skill_id" => skill_id}, socket) do
+    {:noreply, write_lesson(socket, String.to_integer(skill_id))}
   end
 
   def handle_event("close_guidance", %{"skill_id" => skill_id}, socket) do
@@ -320,6 +318,13 @@ defmodule SkillpathWeb.UserLive do
     {:noreply, assign(socket, :agent_skills, {:fallback, :crashed})}
   end
 
+  def handle_async({:guidance, skill_id}, {:ok, {:ok, guidance, :agent}}, socket) do
+    {:noreply,
+     socket
+     |> save_lesson(skill_id, guidance)
+     |> put_guidance(skill_id, {guidance, :agent})}
+  end
+
   def handle_async({:guidance, skill_id}, {:ok, {:ok, guidance, source}}, socket) do
     {:noreply, put_guidance(socket, skill_id, {guidance, source})}
   end
@@ -419,6 +424,30 @@ defmodule SkillpathWeb.UserLive do
 
   defp assign_agent_status(socket), do: assign(socket, :agent_skills, :graph)
 
+  defp write_lesson(socket, skill_id) do
+    case open_step(socket, skill_id) do
+      nil ->
+        socket
+
+      step ->
+        levels = skill_levels(socket)
+
+        socket
+        |> put_guidance(skill_id, :loading)
+        |> start_async({:guidance, skill_id}, fn -> Coach.guide_step(step, levels) end)
+    end
+  end
+
+  # Only the agent's lessons are kept: the graph version is free to rebuild.
+  defp save_lesson(%{assigns: %{goal: goal}} = socket, skill_id, lesson) do
+    with %PathStep{} = step <- open_step(socket, skill_id),
+         {:ok, _row} <- Paths.save_lesson(goal, step, lesson) do
+      assign(socket, :lessons, Map.put(socket.assigns.lessons, skill_id, lesson))
+    else
+      _not_saved -> socket
+    end
+  end
+
   # Guidance is shown inside a streamed step, so the step is streamed
   # again for the change to appear.
   defp put_guidance(socket, skill_id, value) do
@@ -503,6 +532,7 @@ defmodule SkillpathWeb.UserLive do
     |> stream(:gap, gap.missing, reset: true)
     |> assign(:path, path)
     |> assign(:last_checks, Paths.latest_checks(goal))
+    |> assign(:lessons, Paths.lessons(goal, path.open))
     |> stream(:steps, path.open, reset: true)
   end
 
@@ -612,6 +642,7 @@ defmodule SkillpathWeb.UserLive do
                   id={id}
                   step={step}
                   guidance={@guidance[step.skill_id]}
+                  saved_lesson?={Map.has_key?(@lessons, step.skill_id)}
                   check={@checks[step.skill_id]}
                   last_check={@last_checks[step.skill_id]}
                 />

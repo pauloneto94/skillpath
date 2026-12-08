@@ -72,6 +72,30 @@ defmodule Skillpath.Coach.Guidance do
 
   def from_answer(_answer), do: {:error, :invalid_shape}
 
+  @doc "The lesson in the agent's answer format, so `from_answer/1` reads it back."
+  @spec to_answer(t()) :: map()
+  def to_answer(%__MODULE__{} = lesson) do
+    %{
+      "summary" => lesson.summary,
+      "bridge" => lesson.bridge,
+      "concepts" =>
+        Enum.map(lesson.concepts, fn %Concept{} = c ->
+          %{
+            "name" => c.name,
+            "explanation" => c.explanation,
+            "example" => c.example,
+            "example_is_code" => c.code?
+          }
+        end),
+      "walkthrough" => lesson.walkthrough,
+      "pitfalls" => lesson.pitfalls,
+      "exercise" => lesson.exercise,
+      "actions" => lesson.actions,
+      "resources" => lesson.resources,
+      "done_when" => lesson.done_when
+    }
+  end
+
   @doc """
   A lesson from the graph alone: what the step builds on and unlocks,
   the sub-skills to cover, and a generic plan for the target level.

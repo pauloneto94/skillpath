@@ -27,11 +27,11 @@ defmodule Skillpath.Paths do
 
   import Ecto.Query
 
-  alias Skillpath.Coach.Verdict
+  alias Skillpath.Coach.{Guidance, Verdict}
   alias Skillpath.Goals
   alias Skillpath.Goals.Goal
   alias Skillpath.Graph
-  alias Skillpath.Paths.{Check, PathStep, Planner, Revision, Step}
+  alias Skillpath.Paths.{Check, Lesson, PathStep, Planner, Revision, Step}
   alias Skillpath.Profiles
   alias Skillpath.Profiles.User
   alias Skillpath.Repo
@@ -156,6 +156,45 @@ defmodule Skillpath.Paths do
     |> order_by(asc: :inserted_at, asc: :id)
     |> Repo.all()
     |> Map.new(&{&1.skill_id, &1})
+  end
+
+  ## Lessons
+
+  @doc """
+  Stores the agent's lesson for a step, replacing an earlier one for the
+  same skill and target level.
+  """
+  @spec save_lesson(Goal.t(), PathStep.t(), Guidance.t()) ::
+          {:ok, Lesson.t()} | {:error, Ecto.Changeset.t()}
+  def save_lesson(%Goal{id: goal_id}, %PathStep{} = step, %Guidance{} = lesson) do
+    Repo.insert(
+      %Lesson{
+        goal_id: goal_id,
+        skill_id: step.skill_id,
+        to_level: step.to_level,
+        content: Guidance.to_answer(lesson)
+      },
+      on_conflict: {:replace, [:content, :updated_at]},
+      conflict_target: [:goal_id, :skill_id, :to_level]
+    )
+  end
+
+  @doc """
+  The stored lessons of a goal's open steps, as `%{skill_id => Guidance}`.
+  A lesson written for another target level, or one that no longer
+  reads as a valid lesson, is left out.
+  """
+  @spec lessons(Goal.t() | nil, [PathStep.t()]) :: %{integer() => Guidance.t()}
+  def lessons(nil, _steps), do: %{}
+
+  def lessons(%Goal{id: goal_id}, steps) do
+    wanted = MapSet.new(steps, &{&1.skill_id, &1.to_level})
+
+    for %Lesson{} = row <- Repo.all(where(Lesson, goal_id: ^goal_id)),
+        MapSet.member?(wanted, {row.skill_id, row.to_level}),
+        {:ok, lesson} <- [Guidance.from_answer(row.content)],
+        into: %{},
+        do: {row.skill_id, lesson}
   end
 
   defp insert_check(goal, step, challenge, verdict, graded_by) do

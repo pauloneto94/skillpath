@@ -9,6 +9,26 @@ defmodule SkillpathWeb.UserLiveTest do
   @php 1
   @laravel 4
   @javascript 7
+
+  @lesson %{
+    "summary" => "Start with the language itself.",
+    "bridge" => "",
+    "concepts" => [
+      %{
+        "name" => "Functions",
+        "explanation" => "Functions are values.",
+        "example" => "const add = (a, b) => a + b",
+        "example_is_code" => true
+      },
+      %{"name" => "Arrays", "explanation" => "Arrays hold lists.", "example" => ""}
+    ],
+    "walkthrough" => [],
+    "pitfalls" => [],
+    "exercise" => "Write ten small functions",
+    "actions" => [],
+    "resources" => [],
+    "done_when" => "You can read most JavaScript code."
+  }
   @node 33
   @next 113
   @docker 13
@@ -276,33 +296,7 @@ defmodule SkillpathWeb.UserLiveTest do
 
       assert has_element?(view, "#guidance-#{@javascript}[data-source=fallback]", "JavaScript")
 
-      agent_answers(
-        {:ok,
-         %{
-           "summary" => "Start with the language itself.",
-           "bridge" => "",
-           "concepts" => [
-             %{
-               "name" => "Functions",
-               "explanation" => "Functions are values.",
-               "example" => "const add = (a, b) => a + b",
-               "example_is_code" => true
-             },
-             %{
-               "name" => "Arrays",
-               "explanation" => "Arrays hold lists.",
-               "example" => "",
-               "example_is_code" => false
-             }
-           ],
-           "walkthrough" => [],
-           "pitfalls" => [],
-           "exercise" => "Write ten small functions",
-           "actions" => [],
-           "resources" => [],
-           "done_when" => "You can read most JavaScript code."
-         }}
-      )
+      agent_answers({:ok, @lesson})
 
       view |> element("#coach-#{@javascript}") |> render_click()
       render_async(view)
@@ -313,6 +307,34 @@ defmodule SkillpathWeb.UserLiveTest do
 
       view |> element("#close-guidance-#{@javascript}") |> render_click()
       refute has_element?(view, "#guidance-#{@javascript}")
+    end
+
+    test "keeps the agent's lesson, reopens it without a call and writes a new one on request",
+         %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+      save_goal(view, "Ship a Next.js app")
+
+      agent_answers({:ok, @lesson})
+      view |> element("#coach-#{@javascript}") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#lesson-saved-#{@javascript}")
+
+      # From here the agent fails: a saved lesson must not need it.
+      agent_answers({:error, :unavailable})
+      {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+      assert has_element?(view, "#coach-#{@javascript}", "Open lesson")
+
+      view |> element("#coach-#{@javascript}") |> render_click()
+      assert has_element?(view, "#guidance-#{@javascript}[data-source=agent]")
+      assert has_element?(view, "#guidance-#{@javascript}", "Write ten small functions")
+
+      view |> element("#new-lesson-#{@javascript}") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#guidance-#{@javascript}[data-source=fallback]")
+
+      # The failed attempt leaves the saved lesson in place.
+      view |> element("#close-guidance-#{@javascript}") |> render_click()
+      assert has_element?(view, "#coach-#{@javascript}", "Open lesson")
     end
   end
 end

@@ -3,6 +3,8 @@ defmodule Skillpath.PathsTest do
 
   import Skillpath.ProfilesFixtures
 
+  alias Skillpath.Coach.Guidance
+  alias Skillpath.Coach.Guidance.Concept
   alias Skillpath.{Goals, Paths, Profiles}
   alias Skillpath.Paths.Revision
 
@@ -39,6 +41,41 @@ defmodule Skillpath.PathsTest do
   test "syncing without changes records nothing", %{user: user, goal: goal} do
     assert {:ok, nil} = Paths.sync(user, goal, :profile_changed)
     assert length(Paths.get_path(goal).revisions) == 1
+  end
+
+  describe "lessons" do
+    defp lesson(exercise) do
+      %Guidance{
+        summary: "What JavaScript is for.",
+        concepts: [
+          %Concept{name: "Functions", explanation: "Values.", example: "f()", code?: true},
+          %Concept{name: "Arrays", explanation: "Lists."}
+        ],
+        exercise: exercise,
+        done_when: "You can read it."
+      }
+    end
+
+    test "a saved lesson reads back as it was, and saving again replaces it", %{goal: goal} do
+      path = Paths.get_path(goal)
+      step = hd(path.open)
+
+      assert {:ok, _} = Paths.save_lesson(goal, step, lesson("First"))
+      assert %{@javascript => saved} = Paths.lessons(goal, path.open)
+      assert saved == lesson("First")
+
+      assert {:ok, _} = Paths.save_lesson(goal, step, lesson("Second"))
+      assert %{@javascript => %Guidance{exercise: "Second"}} = Paths.lessons(goal, path.open)
+    end
+
+    test "a lesson for another target level is not offered", %{goal: goal} do
+      path = Paths.get_path(goal)
+      step = hd(path.open)
+      {:ok, _} = Paths.save_lesson(goal, %{step | to_level: step.to_level + 1}, lesson("Higher"))
+
+      assert Paths.lessons(goal, path.open) == %{}
+      assert Paths.lessons(nil, []) == %{}
+    end
   end
 
   describe "completing steps" do

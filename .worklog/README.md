@@ -53,7 +53,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** I asked the agent to read the challenge and compare both stacks for this task; it recommended Elixir and I agreed.
 - **Commits:** `cafb348`
 - **Looking back:**
-
 ### D2. Phoenix LiveView with SQLite, one app, no separate API
 - **When:** day 1
 - **Area:** architecture, data
@@ -64,7 +63,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent proposed the stack in a written plan (`docs/PLAN.md`); I reviewed and approved it before any code.
 - **Commits:** `cafb348`
 - **Looking back:**
-
 ### D3. Keep the skill graph in memory, not in a database table
 - **When:** day 1
 - **Area:** data, architecture
@@ -75,7 +73,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent wrote the module and tests; I checked the edge cases it found in the real file (Jira before Project Management).
 - **Commits:** `61a53d1`
 - **Looking back:**
-
 ### D4. Derive the gap from the graph, and keep the person's edits separate from suggestions
 - **When:** day 1
 - **Area:** data, domain logic
@@ -86,7 +83,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent proposed the source/excluded model and the planner rules; I kept system fields (`source`, `excluded`) out of `cast` so a form cannot forge them.
 - **Commits:** `79f8252`
 - **Looking back:**
-
 ### D5. Order the path topologically, foundations first, then quick wins
 - **When:** day 1
 - **Area:** domain logic
@@ -97,7 +93,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent wrote the planner and tests; I checked the order on a realistic full-stack goal in the browser.
 - **Commits:** `939e2fa`
 - **Looking back:**
-
 ### D6. A step is done when the profile says so; path changes keep done steps and are logged
 - **When:** day 1
 - **Area:** domain logic, data
@@ -108,7 +103,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent designed the sync and wrote the tests. Two bugs were caught by the tests before the UI: steps being deleted before their status update, and `change/2` seeing no change because fields were set on the struct first.
 - **Commits:** `89ee8b9`
 - **Looking back:**
-
 ### D7. The agent proposes, the graph checks, and every call has a graph fallback
 - **When:** day 2
 - **Area:** agent feature, error handling
@@ -119,7 +113,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent designed the contract and wrote the code and tests (Req.Test for HTTP failures, the fake adapter for validation). The default model moved from the plan's Sonnet to Opus 5.5, the current recommended model.
 - **Commits:** `e494fca`
 - **Looking back:**
-
 ### D8. Ship the app as an installable PWA, not a native app
 - **When:** day 2
 - **Area:** delivery, UI
@@ -130,7 +123,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent wrote the files and tests and checked the page at 375px (no horizontal scroll, tap sizes). That check also found that `<.button class=...>` dropped the `btn` classes, which left three full-width buttons unstyled; fixed in the same commit. Installation and the offline page were checked in desktop Chrome.
 - **Commits:** `c5124e1`
 - **Looking back:**
-
 ### D9. "Prove it": the agent checks a step before it counts as done
 - **When:** day 2
 - **Area:** agent feature, domain logic
@@ -141,7 +133,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent designed the flow and wrote it with tests (thresholds, prompt injection, each outcome, the full UI flow with and without the AI). A test caught that partial credit changed a level but left no history entry, since the list of steps did not change; partial credit now always records a revision.
 - **Commits:** `495ffa0`
 - **Looking back:**
-
 ### D10. A circuit breaker around the agent, with a live health panel and fault injection
 - **When:** day 2
 - **Area:** agent feature, architecture
@@ -152,7 +143,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent proposed it as a way to make the fallback visible, and wrote it with tests. Tests skip the global guard (`llm_guard: nil`) so async tests cannot open a breaker for each other; guard tests start their own.
 - **Commits:** `801cc10`
 - **Looking back:**
-
 ### D11. Draw the path as a metro map, laid out in pure Elixir
 - **When:** day 2
 - **Area:** UI
@@ -163,7 +153,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent wrote the layout and component and checked both sizes in the browser.
 - **Commits:** `3b34ad5`
 - **Looking back:**
-
 ### D12. Organise the person page around the journey, in tabs
 - **When:** day 2
 - **Area:** UI
@@ -174,7 +163,6 @@ The first command should list the commits for that decision. The second should s
 - **Agent's role:** the agent reviewed the old page in the browser, proposed two layouts (the user chose tabs), built it and checked it at desktop and phone widths. On the phone the map moves below the steps so the next step stays near the top.
 - **Commits:** `3939051`
 - **Looking back:**
-
 ### D13. "Coach me" writes a lesson, not a summary
 - **When:** day 2
 - **Area:** agent feature
@@ -184,6 +172,17 @@ The first command should list the commits for that decision. The second should s
 - **Why:** structure lets the page show code as code and keep every section in its place, and lets the app reject a thin answer. The first real call took 29 s, just under the old timeout, so the longer limit is needed. No links, because the model cannot check them. Trade-off: the lesson is not stored, so reopening it costs another call.
 - **Agent's role:** the agent wrote the prompt, schema, validation and view, then ran one real call to check length, timing and rendering.
 - **Commits:** `380f066`
+- **Looking back:**
+
+### D14. Keep the coach's lessons, and write a new one only on request
+- **When:** day 2
+- **Area:** agent feature, data model
+- **Context:** a lesson takes up to a minute and a paid call, and closing it threw it away (the trade-off in D13).
+- **Options considered:** cache in memory for the session; store every lesson as history; store the latest agent lesson per step.
+- **Choice:** a `step_lessons` table keeps the latest agent lesson per goal, skill and target level, in the agent's answer format. "Coach me" becomes "Open lesson" and opens it at once, with no call; "New lesson" asks the agent again and replaces it only if the agent answers. Graph lessons are not stored. A stored lesson is read back through the same validation as a fresh one, and a lesson for another target level is not offered.
+- **Why:** the lesson is the slowest and most expensive thing in the app, and people come back to it while they learn. Keying it by target level means a raised target gets a fresh lesson. Trade-off: no history of earlier lessons.
+- **Agent's role:** the agent proposed storing lessons after the D13 trade-off, and wrote the migration, the context functions, the view and the tests once the user agreed.
+- **Commits:** this commit
 - **Looking back:**
 
 ## Anything else
