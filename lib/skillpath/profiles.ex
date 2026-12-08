@@ -63,21 +63,42 @@ defmodule Skillpath.Profiles do
     )
   end
 
+  @doc "Changes the level of a skill the user already has."
+  @spec set_level(User.t(), integer(), term()) ::
+          {:ok, UserSkill.t()} | {:error, :not_found | Ecto.Changeset.t()}
+  def set_level(%User{id: user_id}, skill_id, level) do
+    case Repo.get_by(UserSkill, user_id: user_id, skill_id: skill_id) do
+      nil -> {:error, :not_found}
+      user_skill -> user_skill |> UserSkill.changeset(%{level: level}) |> Repo.update()
+    end
+  end
+
   @doc """
   Raises a skill to at least `level`, keeping its years. Adds the skill
-  if the user does not have it. Never lowers a level.
+  if the user does not have it. Never lowers a level: the database keeps
+  the higher of the two in one statement, so a concurrent edit cannot
+  slip in between a read and a write.
   """
   @spec raise_level(User.t(), integer(), pos_integer()) ::
           {:ok, UserSkill.t()} | {:error, Ecto.Changeset.t()}
-  def raise_level(%User{id: user_id} = user, skill_id, level) do
-    case Repo.get_by(UserSkill, user_id: user_id, skill_id: skill_id) do
-      %UserSkill{level: current} = user_skill when current >= level ->
-        {:ok, user_skill}
+  def raise_level(%User{id: user_id}, skill_id, level) do
+    keep_higher =
+      from(s in UserSkill,
+        update: [
+          set: [
+            level: fragment("max(?, excluded.level)", s.level),
+            updated_at: fragment("excluded.updated_at")
+          ]
+        ]
+      )
 
-      existing ->
-        years = if existing, do: existing.years, else: 0
-        put_skill(user, %{skill_id: skill_id, level: level, years: years})
-    end
+    %UserSkill{user_id: user_id}
+    |> UserSkill.changeset(%{skill_id: skill_id, level: level, years: 0})
+    |> Repo.insert(
+      on_conflict: keep_higher,
+      conflict_target: [:user_id, :skill_id],
+      returning: true
+    )
   end
 
   @spec remove_skill(User.t(), integer()) :: :ok

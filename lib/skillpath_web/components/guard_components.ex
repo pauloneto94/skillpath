@@ -154,6 +154,7 @@ defmodule SkillpathWeb.GuardComponents do
         id="guard-toggle"
         phx-click="toggle_guard"
         aria-expanded={to_string(@open)}
+        aria-controls="guard-panel"
         class={[
           "flex min-h-11 items-center gap-2 rounded-full border bg-base-100 px-4 py-2 text-sm shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl",
           pill_border(@guard.state)

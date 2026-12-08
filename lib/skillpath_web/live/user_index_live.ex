@@ -3,22 +3,18 @@ defmodule SkillpathWeb.UserIndexLive do
 
   use SkillpathWeb, :live_view
 
-  alias Skillpath.{Goals, Paths, Profiles}
+  import SkillpathWeb.ProfileComponents, only: [initials: 1]
+
+  alias Skillpath.{Paths, Profiles}
   alias Skillpath.Profiles.User
 
   @impl true
   def mount(_params, _session, socket) do
-    users =
-      for user <- Profiles.list_users() do
-        goal = Goals.get_goal(user)
-        Map.merge(user, %{goal: goal, summary: Paths.summary(goal)})
-      end
-
     {:ok,
      socket
      |> assign(:page_title, "People")
      |> assign(:form, to_form(Profiles.change_user(%User{})))
-     |> stream(:users, users)}
+     |> stream(:users, Paths.people())}
   end
 
   @impl true
@@ -75,7 +71,7 @@ defmodule SkillpathWeb.UserIndexLive do
             >
               No profiles yet. Create the first one.
             </li>
-            <li :for={{id, user} <- @streams.users} id={id}>
+            <li :for={{id, %{user: user, goal: goal, progress: progress}} <- @streams.users} id={id}>
               <.link
                 navigate={~p"/users/#{user}"}
                 class="group flex items-center gap-4 rounded-2xl border border-base-300 bg-base-100 p-4 transition hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5"
@@ -89,21 +85,28 @@ defmodule SkillpathWeb.UserIndexLive do
                     <p class="text-xs text-base-content/60">{length(user.skills)} skills</p>
                   </div>
                   <p class="truncate text-sm text-base-content/60">
-                    <%= if user.goal do %>
-                      <.icon name="hero-flag" class="size-3.5 text-primary" /> {user.goal.title}
+                    <%= if goal do %>
+                      <.icon name="hero-flag" class="size-3.5 text-primary" /> {goal.title}
                     <% else %>
                       {user.headline || "No goal yet"}
                     <% end %>
                   </p>
-                  <div :if={user.goal} class="flex items-center gap-2">
-                    <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-base-300">
+                  <div :if={goal} class="flex items-center gap-2">
+                    <div
+                      class="h-1.5 flex-1 overflow-hidden rounded-full bg-base-300"
+                      role="progressbar"
+                      aria-label={"Progress toward #{goal.title}"}
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-valuenow={progress.percent}
+                    >
                       <div
                         class="h-full rounded-full bg-gradient-to-r from-primary to-secondary"
-                        style={"width: #{user.summary.progress.percent}%"}
+                        style={"width: #{progress.percent}%"}
                       />
                     </div>
                     <span class="text-xs tabular-nums text-base-content/60">
-                      {user.summary.progress.percent}%
+                      {progress.percent}%
                     </span>
                   </div>
                 </div>
@@ -135,9 +138,5 @@ defmodule SkillpathWeb.UserIndexLive do
       </div>
     </Layouts.app>
     """
-  end
-
-  defp initials(name) do
-    name |> String.split() |> Enum.take(2) |> Enum.map_join(&String.first/1) |> String.upcase()
   end
 end

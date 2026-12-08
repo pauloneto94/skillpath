@@ -31,6 +31,19 @@ defmodule SkillpathWeb.SkillComponents do
     |> Enum.map(fn {level, name} -> {"#{level} · #{name}", level} end)
   end
 
+  @doc ~s(A level's name, with 0, a skill the person does not have yet, as "New".)
+  @spec level_label(non_neg_integer()) :: String.t()
+  def level_label(0), do: "New"
+  def level_label(level), do: UserSkill.level_name(level)
+
+  @doc """
+  A count with its noun: `quantity(1, "skill")` is "1 skill",
+  `quantity(3, "skill")` is "3 skills".
+  """
+  @spec quantity(non_neg_integer(), String.t()) :: String.t()
+  def quantity(1, noun), do: "1 #{noun}"
+  def quantity(n, noun), do: "#{n} #{noun}s"
+
   @doc "Name of a skill id, or a placeholder for ids no longer in the graph."
   @spec skill_name(integer()) :: String.t()
   def skill_name(id) do

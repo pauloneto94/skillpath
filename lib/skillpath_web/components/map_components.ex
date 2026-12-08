@@ -2,7 +2,9 @@ defmodule SkillpathWeb.MapComponents do
   @moduledoc """
   The learning path as a metro map (`Skillpath.Paths.MapLayout`): done
   stations filled, the next one pulsing, the goal as the last stop. Each
-  station links to its step below.
+  station links to its step below. The map repeats the list of steps,
+  so it is hidden from screen readers and its links stay out of the tab
+  order; the figure's caption sums it up.
   """
 
   use Phoenix.Component
@@ -120,6 +122,7 @@ defmodule SkillpathWeb.MapComponents do
       href={@href}
       id={"#{@prefix}-#{@station.step.skill_id}"}
       data-station={@station.status}
+      tabindex="-1"
       class="group cursor-pointer"
     >
       <title>{@name} · {status_label(@station.status)}</title>

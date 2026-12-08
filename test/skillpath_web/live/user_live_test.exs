@@ -4,7 +4,7 @@ defmodule SkillpathWeb.UserLiveTest do
   import Phoenix.LiveViewTest
   import Skillpath.ProfilesFixtures
 
-  alias Skillpath.{Goals, Profiles}
+  alias Skillpath.{Goals, Paths, Profiles}
 
   @php 1
   @laravel 4
@@ -85,6 +85,46 @@ defmodule SkillpathWeb.UserLiveTest do
     |> render_change(%{"skill_id" => "#{@php}"})
 
     assert Profiles.skill_levels(user) == %{@php => 4}
+  end
+
+  test "a level change for a skill that is gone reloads the profile", %{conn: conn, user: user} do
+    with_skills(user, %{@php => 2})
+    {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+    :ok = Profiles.remove_skill(user, @php)
+
+    view
+    |> form("#level-form-#{@php}", %{"level" => "4"})
+    |> render_change(%{"skill_id" => "#{@php}"})
+
+    assert has_element?(view, "#flash-error", "Could not update the level")
+    refute has_element?(view, "#remove-skill-#{@php}")
+  end
+
+  test "an event with a malformed skill id is ignored", %{conn: conn, user: user} do
+    with_skills(user, %{@php => 2})
+    {:ok, view, _html} = live(conn, ~p"/users/#{user}")
+
+    for event <- ~w(remove_skill complete_step exclude_skill guide_step start_check) do
+      render_hook(view, event, %{"skill_id" => "7; drop"})
+    end
+
+    assert Profiles.skill_levels(user) == %{@php => 2}
+    assert has_element?(view, "#remove-skill-#{@php}")
+  end
+
+  test "the first, static render does not write; the connected one re-plans",
+       %{conn: conn, user: user} do
+    {:ok, goal} = Goals.set_goal(user, %{kind: :project, title: "Ship a Next.js app"})
+    {:ok, _} = Paths.sync(user, goal, :goal_changed)
+    with_skills(user, %{@javascript => 5})
+    revisions = fn -> length(Paths.get_path(goal).revisions) end
+
+    before = revisions.()
+    assert conn |> get(~p"/users/#{user}") |> html_response(200) =~ "Journey"
+    assert revisions.() == before
+
+    {:ok, _view, _html} = live(conn, ~p"/users/#{user}")
+    assert revisions.() == before + 1
   end
 
   test "removes a skill", %{conn: conn, user: user} do

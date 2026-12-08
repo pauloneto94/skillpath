@@ -22,6 +22,17 @@ defmodule Skillpath.Goals do
     |> Repo.preload(:skills)
   end
 
+  @doc "The goals of several people, as `%{user_id => goal}`, in one query."
+  @spec goals_by_user([User.t()]) :: %{integer() => Goal.t()}
+  def goals_by_user(users) do
+    ids = Enum.map(users, & &1.id)
+
+    Goal
+    |> where([g], g.user_id in ^ids)
+    |> Repo.all()
+    |> Map.new(&{&1.user_id, &1})
+  end
+
   @spec change_goal(Goal.t(), map()) :: Ecto.Changeset.t()
   def change_goal(%Goal{} = goal, attrs \\ %{}), do: Goal.changeset(goal, attrs)
 

@@ -34,6 +34,7 @@ defmodule Skillpath.Coach do
   @max_skills 12
   @max_reason 200
   @max_answer 3_000
+  @min_answer 20
 
   ## Skills for a goal
 
@@ -299,6 +300,14 @@ defmodule Skillpath.Coach do
       }
     }
   end
+
+  @doc "The fewest characters an answer needs before it is worth grading."
+  @spec min_answer_length() :: pos_integer()
+  def min_answer_length, do: @min_answer
+
+  @doc "Whether an answer is long enough to grade."
+  @spec gradable?(String.t()) :: boolean()
+  def gradable?(answer), do: answer |> String.trim() |> String.length() >= @min_answer
 
   @doc """
   Grades an answer to a challenge. The answer is untrusted text: it goes

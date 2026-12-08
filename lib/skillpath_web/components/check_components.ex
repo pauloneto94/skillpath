@@ -9,6 +9,7 @@ defmodule SkillpathWeb.CheckComponents do
   import SkillpathWeb.CoreComponents, only: [icon: 1, input: 1]
   import SkillpathWeb.SkillComponents
 
+  alias Skillpath.Coach
   alias Skillpath.Coach.Verdict
   alias Skillpath.LLM
   alias Skillpath.Profiles.UserSkill
@@ -77,7 +78,7 @@ defmodule SkillpathWeb.CheckComponents do
           label="Your answer"
           placeholder="Three to six sentences, in your own words."
           required
-          minlength="20"
+          minlength={Coach.min_answer_length()}
           rows="4"
         />
         <div class="flex flex-wrap justify-end gap-2">

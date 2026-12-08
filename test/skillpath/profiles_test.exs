@@ -39,6 +39,24 @@ defmodule Skillpath.ProfilesTest do
       %{user: user_fixture()}
     end
 
+    test "set_level/3 changes a level the user has, and only that", %{user: user} do
+      {:ok, _} = Profiles.put_skill(user, %{skill_id: @php, level: 2, years: 3})
+
+      assert {:ok, %{level: 4, years: 3}} = Profiles.set_level(user, @php, 4)
+      assert {:error, :not_found} = Profiles.set_level(user, @laravel, 4)
+      assert {:error, %Ecto.Changeset{}} = Profiles.set_level(user, @php, 9)
+    end
+
+    test "raise_level/3 keeps the higher level and the years, or adds the skill",
+         %{user: user} do
+      {:ok, _} = Profiles.put_skill(user, %{skill_id: @php, level: 4, years: 6})
+
+      assert {:ok, %{level: 4, years: 6}} = Profiles.raise_level(user, @php, 2)
+      assert {:ok, %{level: 5, years: 6}} = Profiles.raise_level(user, @php, 5)
+      assert {:ok, %{level: 3, years: 0}} = Profiles.raise_level(user, @laravel, 3)
+      assert Profiles.skill_levels(user) == %{@php => 5, @laravel => 3}
+    end
+
     test "put_skill/2 adds a skill from the graph", %{user: user} do
       assert {:ok, _} = Profiles.put_skill(user, %{skill_id: @php, level: 5, years: 6})
       assert Profiles.skill_levels(user) == %{@php => 5}

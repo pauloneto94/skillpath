@@ -128,6 +128,7 @@ defmodule SkillpathWeb.CheckLiveTest do
     |> render_submit(%{skill_id: @javascript})
 
     assert has_element?(view, "#check-#{@javascript}[data-state=asking]")
+    assert has_element?(view, "#check-form-#{@javascript}", "Write a few sentences")
   end
 
   defp prove_answer(view, skill_id) do

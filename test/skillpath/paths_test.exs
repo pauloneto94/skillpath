@@ -43,6 +43,19 @@ defmodule Skillpath.PathsTest do
     assert length(Paths.get_path(goal).revisions) == 1
   end
 
+  test "people/0 lists everyone with their goal and progress", %{user: user, goal: goal} do
+    {:ok, _} = Paths.complete_step(user, goal, @javascript)
+    other = user_fixture(%{name: "Zed"})
+
+    people = Map.new(Paths.people(), &{&1.id, &1})
+
+    assert %{goal: %{id: goal_id}, progress: %{done: 1, total: 3, percent: 33}} =
+             people[user.id]
+
+    assert goal_id == goal.id
+    assert %{goal: nil, progress: %{done: 0, total: 0}} = people[other.id]
+  end
+
   describe "lessons" do
     defp lesson(exercise) do
       %Guidance{

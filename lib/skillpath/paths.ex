@@ -36,12 +36,14 @@ defmodule Skillpath.Paths do
   alias Skillpath.Profiles.User
   alias Skillpath.Repo
 
+  @type progress :: %{done: non_neg_integer(), total: non_neg_integer(), percent: 0..100}
+
   @type path :: %{
           open: [PathStep.t()],
           done: [PathStep.t()],
           retired: [PathStep.t()],
           next: PathStep.t() | nil,
-          progress: %{done: non_neg_integer(), total: non_neg_integer(), percent: 0..100},
+          progress: progress(),
           revisions: [Revision.t()]
         }
 
@@ -53,6 +55,45 @@ defmodule Skillpath.Paths do
 
   def gap(%User{} = user, %Goal{} = goal) do
     Planner.gap(Goals.targets(goal), Profiles.skill_levels(user), Goals.excluded_ids(goal))
+  end
+
+  @doc """
+  Everything a person's page shows about their goal, in one call: the
+  gap, the stored path, the latest check and stored lesson of each step,
+  and which skills the goal targets or the person removed.
+  """
+  @spec overview(User.t(), Goal.t() | nil) :: %{
+          gap: Planner.gap(),
+          path: path(),
+          last_checks: %{integer() => Check.t()},
+          lessons: %{integer() => Guidance.t()},
+          excluded_ids: [integer()],
+          target_ids: [integer()]
+        }
+  def overview(%User{} = user, nil) do
+    %{
+      gap: gap(user, nil),
+      path: get_path(nil),
+      last_checks: %{},
+      lessons: %{},
+      excluded_ids: [],
+      target_ids: []
+    }
+  end
+
+  def overview(%User{} = user, %Goal{} = goal) do
+    targets = Goals.targets(goal)
+    excluded = Goals.excluded_ids(goal)
+    path = get_path(goal)
+
+    %{
+      gap: Planner.gap(targets, Profiles.skill_levels(user), excluded),
+      path: path,
+      last_checks: latest_checks(goal),
+      lessons: lessons(goal, path.open),
+      excluded_ids: excluded,
+      target_ids: Enum.map(targets, & &1.skill_id)
+    }
   end
 
   ## Path
@@ -78,11 +119,40 @@ defmodule Skillpath.Paths do
     }
   end
 
-  @doc "Progress and next step of a goal's path, for a list of people."
-  @spec summary(Goal.t() | nil) :: %{progress: map(), next: PathStep.t() | nil}
-  def summary(goal) do
-    path = get_path(goal)
-    %{progress: path.progress, next: path.next}
+  @doc """
+  Everyone, with their goal and how far along its path they are, for
+  the list of people. Three queries, however many people there are.
+  """
+  @spec people() :: [
+          %{id: integer(), user: User.t(), goal: Goal.t() | nil, progress: progress()}
+        ]
+  def people do
+    users = Profiles.list_users()
+    goals = Goals.goals_by_user(users)
+    counts = goals |> Map.values() |> step_counts()
+
+    for user <- users do
+      goal = goals[user.id]
+      %{done: done, open: open} = Map.get(counts, goal && goal.id, %{done: 0, open: 0})
+      %{id: user.id, user: user, goal: goal, progress: progress(done, done + open)}
+    end
+  end
+
+  defp step_counts(goals) do
+    ids = Enum.map(goals, & &1.id)
+
+    PathStep
+    |> where([s], s.goal_id in ^ids and s.status != :retired)
+    |> group_by([s], [s.goal_id, s.status])
+    |> select([s], {s.goal_id, s.status, count(s.id)})
+    |> Repo.all()
+    |> Enum.reduce(%{}, fn {goal_id, status, n}, acc ->
+      key = if status == :done, do: :done, else: :open
+
+      acc
+      |> Map.put_new(goal_id, %{done: 0, open: 0})
+      |> update_in([goal_id, key], &(&1 + n))
+    end)
   end
 
   @doc """
