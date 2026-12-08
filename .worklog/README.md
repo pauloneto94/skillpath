@@ -172,7 +172,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** `Paths.MapLayout` places the steps as stations on a line that winds row by row, with the goal as the last stop, and returns plain geometry. A function component draws it as SVG: done stations filled, the next one pulsing, the track flowing into it. Five stations per row on wide screens, two on phones. Each station links to its step.
 - **Why:** no JS, no new dependency, and the layout is a pure function with tests. The map is re-rendered by LiveView like any other markup, so it moves when a step is proven. Trade-off: it shows order, not the graph's branches (which skill unlocks which); that stays in the step cards.
 - **Agent's role:** the agent wrote the layout and component and checked both sizes in the browser.
-- **Commits:**
+- **Commits:** `3b34ad5`
 - **Looking back:**
 
 ## Anything else
