@@ -13,7 +13,8 @@ defmodule Skillpath.Paths.Revision do
 
   alias Skillpath.Goals.Goal
 
-  @causes ~w(created goal_changed gap_edited profile_changed step_completed agent_suggested)a
+  @causes ~w(created goal_changed gap_edited profile_changed step_completed agent_suggested
+               step_proven partial_credit)a
 
   schema "path_revisions" do
     field :number, :integer
@@ -37,6 +38,8 @@ defmodule Skillpath.Paths.Revision do
           | :profile_changed
           | :step_completed
           | :agent_suggested
+          | :step_proven
+          | :partial_credit
   @type t :: %__MODULE__{}
 
   @spec causes() :: [cause()]

@@ -11,13 +11,17 @@ defmodule SkillpathWeb.UserLive do
 
   use SkillpathWeb, :live_view
 
+  import SkillpathWeb.CheckComponents, only: [proof_card: 1]
+
   alias Skillpath.Coach
-  alias Skillpath.Coach.Guidance
+  alias Skillpath.Coach.{Challenge, Guidance, Verdict}
   alias Skillpath.Goals
   alias Skillpath.Goals.{Catalog, Goal, GoalSkill}
   alias Skillpath.Paths
   alias Skillpath.Profiles
   alias Skillpath.Profiles.UserSkill
+
+  @min_answer 20
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -28,6 +32,8 @@ defmodule SkillpathWeb.UserLive do
      |> assign(:page_title, user.name)
      |> assign(:editing_profile?, false)
      |> assign(:guidance, %{})
+     |> assign(:checks, %{})
+     |> assign(:proof, nil)
      |> stream_configure(:gap, dom_id: &"gap-#{&1.skill_id}")
      |> stream_configure(:steps, dom_id: &"step-#{&1.skill_id}")
      |> assign_user(user)
@@ -136,7 +142,7 @@ defmodule SkillpathWeb.UserLive do
         {:noreply, socket}
 
       step ->
-        levels = Map.new(socket.assigns.user.skills, &{&1.skill_id, &1.level})
+        levels = skill_levels(socket)
 
         {:noreply,
          socket
@@ -144,6 +150,55 @@ defmodule SkillpathWeb.UserLive do
          |> start_async({:guidance, skill_id}, fn -> Coach.guide_step(step, levels) end)}
     end
   end
+
+  ## Checks ("Prove it")
+
+  def handle_event("start_check", %{"skill_id" => skill_id}, socket) do
+    skill_id = String.to_integer(skill_id)
+
+    case open_step(socket, skill_id) do
+      nil ->
+        {:noreply, socket}
+
+      step ->
+        levels = skill_levels(socket)
+
+        {:noreply,
+         socket
+         |> put_check(skill_id, :loading)
+         |> start_async({:challenge, skill_id}, fn -> Coach.challenge(step, levels) end)}
+    end
+  end
+
+  def handle_event(
+        "submit_check",
+        %{"skill_id" => skill_id, "check" => %{"answer" => answer}},
+        socket
+      ) do
+    skill_id = String.to_integer(skill_id)
+
+    case socket.assigns.checks[skill_id] do
+      {:asking, challenge, source, _form} ->
+        if String.length(String.trim(answer)) < @min_answer do
+          {:noreply,
+           put_flash(socket, :error, "Write a few sentences so there is something to grade")}
+        else
+          {:noreply,
+           socket
+           |> put_check(skill_id, {:grading, challenge, source, answer})
+           |> start_async({:grade, skill_id}, fn -> Coach.grade(challenge, answer) end)}
+        end
+
+      _other ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("cancel_check", %{"skill_id" => skill_id}, socket) do
+    {:noreply, put_check(socket, String.to_integer(skill_id), nil)}
+  end
+
+  def handle_event("dismiss_proof", _params, socket), do: {:noreply, assign(socket, :proof, nil)}
 
   ## Gap
 
@@ -230,6 +285,68 @@ defmodule SkillpathWeb.UserLive do
     {:noreply, put_guidance(socket, skill_id, value)}
   end
 
+  def handle_async({:challenge, skill_id}, {:ok, {:ok, challenge, source}}, socket) do
+    form = to_form(%{"answer" => ""}, as: :check)
+    {:noreply, put_check(socket, skill_id, {:asking, challenge, source, form})}
+  end
+
+  def handle_async({:challenge, skill_id}, {:exit, _reason}, socket) do
+    case open_step(socket, skill_id) do
+      nil ->
+        {:noreply, put_check(socket, skill_id, nil)}
+
+      step ->
+        form = to_form(%{"answer" => ""}, as: :check)
+        value = {:asking, Challenge.from_graph(step), {:fallback, :crashed}, form}
+        {:noreply, put_check(socket, skill_id, value)}
+    end
+  end
+
+  def handle_async({:grade, skill_id}, {:ok, {:ok, verdict, source}}, socket) do
+    {:noreply, apply_verdict(socket, skill_id, verdict, source)}
+  end
+
+  def handle_async({:grade, skill_id}, {:exit, _reason}, socket) do
+    case socket.assigns.checks[skill_id] do
+      {:grading, challenge, _source, answer} ->
+        verdict = Verdict.from_graph(challenge, answer)
+        {:noreply, apply_verdict(socket, skill_id, verdict, {:fallback, :crashed})}
+
+      _other ->
+        {:noreply, socket}
+    end
+  end
+
+  # Stores the check and moves the path: a pass completes the step, a
+  # partial pass raises the level by one, a fail changes nothing.
+  defp apply_verdict(socket, skill_id, verdict, source) do
+    %{user: user, goal: goal, checks: checks} = socket.assigns
+
+    with {:grading, challenge, _asked_by, _answer} <- checks[skill_id],
+         {:ok, _} <- Paths.record_check(user, goal, challenge, verdict, source) do
+      socket =
+        socket
+        |> assign(:checks, Map.delete(checks, skill_id))
+        |> assign_user(Profiles.get_user!(user.id))
+        |> assign_plan()
+
+      case verdict.outcome do
+        :passed ->
+          socket
+          |> assign(:proof, {skill_id, challenge, verdict, source})
+          |> put_flash(:info, completion_message(skill_id, socket.assigns.path.next))
+
+        _partial_or_failed ->
+          put_check(socket, skill_id, {:result, challenge, verdict, source})
+      end
+    else
+      _other ->
+        socket
+        |> put_check(skill_id, nil)
+        |> put_flash(:error, "That step is not open any more")
+    end
+  end
+
   defp ask_agent_for_skills(%{assigns: %{goal: %Goal{} = goal}} = socket) do
     socket
     |> assign(:agent_skills, :loading)
@@ -268,6 +385,22 @@ defmodule SkillpathWeb.UserLive do
       step -> stream_insert(socket, :steps, step)
     end
   end
+
+  defp put_check(socket, skill_id, value) do
+    checks =
+      if value,
+        do: Map.put(socket.assigns.checks, skill_id, value),
+        else: Map.delete(socket.assigns.checks, skill_id)
+
+    socket = assign(socket, :checks, checks)
+
+    case open_step(socket, skill_id) do
+      nil -> socket
+      step -> stream_insert(socket, :steps, step)
+    end
+  end
+
+  defp skill_levels(socket), do: Map.new(socket.assigns.user.skills, &{&1.skill_id, &1.level})
 
   defp open_step(socket, skill_id),
     do: Enum.find(socket.assigns.path.open, &(&1.skill_id == skill_id))
@@ -320,6 +453,7 @@ defmodule SkillpathWeb.UserLive do
     |> assign(:target_ids, if(goal, do: Enum.map(Goals.targets(goal), & &1.skill_id), else: []))
     |> stream(:gap, gap.missing, reset: true)
     |> assign(:path, path)
+    |> assign(:last_checks, Paths.latest_checks(goal))
     |> stream(:steps, path.open, reset: true)
   end
 
@@ -611,12 +745,17 @@ defmodule SkillpathWeb.UserLive do
           </p>
         </div>
 
+        <.proof_card proof={@proof} />
         <.progress_card path={@path} />
 
         <div class="grid gap-6 md:grid-cols-[1fr_18rem]">
           <div class="space-y-3">
             <ol :if={@path.done != []} id="done-steps" class="space-y-2">
-              <.done_step :for={step <- @path.done} step={step} />
+              <.done_step
+                :for={step <- @path.done}
+                step={step}
+                check={@last_checks[step.skill_id]}
+              />
             </ol>
 
             <ol id="path-steps" phx-update="stream" class="space-y-3">
@@ -631,6 +770,8 @@ defmodule SkillpathWeb.UserLive do
                 id={id}
                 step={step}
                 guidance={@guidance[step.skill_id]}
+                check={@checks[step.skill_id]}
+                last_check={@last_checks[step.skill_id]}
               />
             </ol>
           </div>

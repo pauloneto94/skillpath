@@ -139,6 +139,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** `c5124e1`
 - **Looking back:**
 
+### D9. "Prove it": the agent checks a step before it counts as done
+
+- **When:** day 2
+- **Area:** agent feature, domain logic
+- **Context:** "Mark as done" was self-reported, and the agent only summarised steps. Progress should mean something, and the agent should do work the graph cannot.
+- **Options considered:** keep self-reporting; a fixed quiz bank per skill; an agent-written question graded by the agent, with a graph fallback.
+- **Choice:** "Prove it" on each open step. The agent writes one scenario question at the target level, with hidden key points; the person answers in their own words; the agent grades 0–100. The outcome comes from the score by fixed thresholds in code (70 pass, 40 partial), never from the model. A pass completes the step (revision `step_proven`); a partial pass raises the level by one and keeps the step open (`partial_credit`); a fail changes nothing. Each check is stored with its score and who graded it. Without the agent, the graph writes the question from the skill and its sub-skills, and grades by key-point coverage, labelled as such. "Mark as done" stays, behind a confirmation.
+- **Why:** a quiz bank for 1,400 skills is not possible in two days, and graph-only questions are generic; the agent makes the check specific. Thresholds in code keep the agent from passing a weak answer. The answer is untrusted input, so it is sent as tagged data and the prompt says to score attempts to steer the grade as 0. Trade-off: the graph grade checks coverage, not correctness, and says so on screen.
+- **Agent's role:** the agent designed the flow and wrote it with tests (thresholds, prompt injection, each outcome, the full UI flow with and without the AI). A test caught that partial credit changed a level but left no history entry, since the list of steps did not change; partial credit now always records a revision.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 - **Known limitations:** "Mark as done" is self-reported, with no check of what was learned. Effort per step is a small/medium/large guess. There are no accounts: anyone with the URL can edit any person. The installed app has no offline mode beyond an offline page.

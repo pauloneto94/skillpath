@@ -27,10 +27,11 @@ defmodule Skillpath.Paths do
 
   import Ecto.Query
 
+  alias Skillpath.Coach.Verdict
   alias Skillpath.Goals
   alias Skillpath.Goals.Goal
   alias Skillpath.Graph
-  alias Skillpath.Paths.{PathStep, Planner, Revision, Step}
+  alias Skillpath.Paths.{Check, PathStep, Planner, Revision, Step}
   alias Skillpath.Profiles
   alias Skillpath.Profiles.User
   alias Skillpath.Repo
@@ -106,6 +107,85 @@ defmodule Skillpath.Paths do
     end)
   end
 
+  ## Checks
+
+  @doc """
+  Records a check on an open step and applies its outcome, in one
+  transaction:
+
+    * `:passed` — the profile reaches the step's target level (the step
+      is done), recorded as `:step_proven`
+    * `:partial` — the profile goes up one level when that still leaves
+      the step open, recorded as `:partial_credit`
+    * `:failed` — the path does not change
+
+  `graded_by` is `:agent` or `{:fallback, reason}`, as `Skillpath.Coach`
+  returns it.
+  """
+  @spec record_check(User.t(), Goal.t(), map(), Verdict.t(), :agent | {:fallback, term()}) ::
+          {:ok, {Check.t(), Revision.t() | nil}} | {:error, :not_found | Ecto.Changeset.t()}
+  def record_check(%User{} = user, %Goal{id: goal_id} = goal, challenge, verdict, graded_by) do
+    Repo.transact(fn ->
+      with %PathStep{} = step <-
+             Repo.get_by(PathStep, goal_id: goal_id, skill_id: challenge.skill_id),
+           true <- PathStep.open?(step),
+           {:ok, check} <- insert_check(goal, step, challenge, verdict, graded_by),
+           {:ok, revision} <- apply_outcome(user, goal, step, verdict.outcome) do
+        {:ok, {check, revision}}
+      else
+        {:error, %Ecto.Changeset{} = changeset} -> {:error, changeset}
+        _ -> {:error, :not_found}
+      end
+    end)
+  end
+
+  @doc "The latest check per skill for a goal, as `%{skill_id => Check}`."
+  @spec latest_checks(Goal.t() | nil) :: %{integer() => Check.t()}
+  def latest_checks(nil), do: %{}
+
+  def latest_checks(%Goal{id: goal_id}) do
+    Check
+    |> where(goal_id: ^goal_id)
+    |> order_by(asc: :inserted_at, asc: :id)
+    |> Repo.all()
+    |> Map.new(&{&1.skill_id, &1})
+  end
+
+  defp insert_check(goal, step, challenge, verdict, graded_by) do
+    {by, reason} =
+      case graded_by do
+        :agent -> {:agent, nil}
+        {:fallback, reason} -> {:graph, inspect(reason)}
+      end
+
+    Repo.insert(%Check{
+      goal_id: goal.id,
+      skill_id: step.skill_id,
+      to_level: step.to_level,
+      question: challenge.question,
+      score: verdict.score,
+      outcome: verdict.outcome,
+      feedback: verdict.feedback,
+      graded_by: by,
+      fallback_reason: reason
+    })
+  end
+
+  defp apply_outcome(user, goal, step, :passed) do
+    with {:ok, _} <- Profiles.raise_level(user, step.skill_id, step.to_level) do
+      do_sync(user, goal, :step_proven)
+    end
+  end
+
+  defp apply_outcome(user, goal, %PathStep{from_level: from, to_level: to} = step, :partial)
+       when from + 1 < to do
+    with {:ok, _} <- Profiles.raise_level(user, step.skill_id, from + 1) do
+      do_sync(user, goal, :partial_credit)
+    end
+  end
+
+  defp apply_outcome(_user, _goal, _step, _outcome), do: {:ok, nil}
+
   defp do_sync(user, goal, cause) do
     levels = Profiles.skill_levels(user)
     targets = Goals.targets(goal)
@@ -166,7 +246,14 @@ defmodule Skillpath.Paths do
       reordered: common_order(old_ids, new_ids) != common_order(new_ids, old_ids)
     }
 
-    record_revision(goal, if(first?, do: :created, else: cause), changes, first?)
+    # Partial credit changes a level, not the list of steps; it is still
+    # worth a line in the history.
+    record_revision(
+      goal,
+      if(first?, do: :created, else: cause),
+      changes,
+      first? or cause == :partial_credit
+    )
   end
 
   defp insert_planned(goal, planned, offset, now) do
@@ -194,9 +281,9 @@ defmodule Skillpath.Paths do
     :ok
   end
 
-  defp record_revision(goal, cause, changes, first?) do
+  defp record_revision(goal, cause, changes, force?) do
     changed? =
-      first? or changes.reordered or
+      force? or changes.reordered or
         Enum.any?(
           [changes.added, changes.removed, changes.completed, changes.retired],
           &(&1 != [])

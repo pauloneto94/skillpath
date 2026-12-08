@@ -7,6 +7,7 @@ defmodule SkillpathWeb.GoalComponents do
 
   import SkillpathWeb.CoreComponents, only: [icon: 1]
   import SkillpathWeb.SkillComponents
+  import SkillpathWeb.CheckComponents, only: [step_check: 1]
 
   alias Skillpath.Coach.Guidance
   alias Skillpath.LLM
@@ -206,6 +207,9 @@ defmodule SkillpathWeb.GoalComponents do
   attr :id, :string, required: true
   attr :step, :map, required: true, doc: "a `Skillpath.Paths.PathStep`"
 
+  attr :check, :any, default: nil, doc: "the running check, see `CheckComponents.step_check/1`"
+  attr :last_check, :any, default: nil, doc: "the latest stored check of this step"
+
   attr :guidance, :any,
     default: nil,
     doc: "`nil`, `:loading`, or `{%Guidance{}, :agent | {:fallback, reason}}`"
@@ -258,7 +262,8 @@ defmodule SkillpathWeb.GoalComponents do
           </li>
         </ul>
         <.step_guidance skill_id={@step.skill_id} guidance={@guidance} />
-        <div class="flex flex-wrap justify-end gap-2">
+        <.step_check skill_id={@step.skill_id} state={@check} last={@last_check} />
+        <div :if={@check == nil} class="flex flex-wrap justify-end gap-2">
           <.ask_button
             :if={@guidance == nil}
             id={"coach-#{@step.skill_id}"}
@@ -272,10 +277,20 @@ defmodule SkillpathWeb.GoalComponents do
             phx-click="complete_step"
             phx-value-skill_id={@step.skill_id}
             phx-disable-with="Saving..."
-            class={["btn btn-sm", if(@active?, do: "btn-primary", else: "btn-ghost")]}
+            data-confirm={"Mark #{skill_name(@step.skill_id)} as done without a check?"}
+            class="btn btn-ghost btn-sm"
           >
             <.icon name="hero-check" class="size-4" />
             {if @active?, do: "Mark as done", else: "I already know this"}
+          </button>
+          <button
+            type="button"
+            id={"prove-#{@step.skill_id}"}
+            phx-click="start_check"
+            phx-value-skill_id={@step.skill_id}
+            class={["btn btn-sm", if(@active?, do: "btn-primary", else: "btn-primary btn-soft")]}
+          >
+            <.icon name="hero-academic-cap" class="size-4" /> Prove it
           </button>
         </div>
       </div>
@@ -344,6 +359,7 @@ defmodule SkillpathWeb.GoalComponents do
   end
 
   attr :step, :map, required: true
+  attr :check, :any, default: nil, doc: "the latest stored check of this step"
 
   @doc "A finished step, shown above the open ones."
   def done_step(assigns) do
@@ -356,7 +372,23 @@ defmodule SkillpathWeb.GoalComponents do
         <p class="font-medium text-base-content/70 line-through decoration-base-content/30">
           {skill_name(@step.skill_id)}
         </p>
-        <p class="text-xs text-base-content/60">Reached {level_label(@step.to_level)}</p>
+        <div class="flex items-center gap-2">
+          <span
+            :if={@check && @check.outcome == :passed}
+            id={"proven-#{@step.skill_id}"}
+            class={[
+              "badge badge-sm gap-1",
+              if(@check.graded_by == :agent,
+                do: "badge-success badge-soft",
+                else: "badge-warning badge-soft"
+              )
+            ]}
+            title={if @check.graded_by == :agent, do: "Graded by the AI", else: "Graded by the graph"}
+          >
+            <.icon name="hero-academic-cap" class="size-3" /> Proven {@check.score}
+          </span>
+          <p class="text-xs text-base-content/60">Reached {level_label(@step.to_level)}</p>
+        </div>
       </div>
     </li>
     """
@@ -415,6 +447,8 @@ defmodule SkillpathWeb.GoalComponents do
   defp cause_label(:profile_changed), do: "Profile changed"
   defp cause_label(:step_completed), do: "Step completed"
   defp cause_label(:agent_suggested), do: "AI suggestions applied"
+  defp cause_label(:step_proven), do: "Step proven in a check"
+  defp cause_label(:partial_credit), do: "Partial credit from a check"
 
   attr :effort, :atom, required: true
 
