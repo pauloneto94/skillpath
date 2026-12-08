@@ -39,12 +39,11 @@ The first command should list the commits for that decision. The second should s
 | Interface (API, CLI, UI, other) | UI (Phoenix LiveView) |
 | Coding agent(s) and model(s) | Claude Code (Fable 5.2 for planning, Opus 5.5 for building) |
 | LLM used in the agent feature | Claude via the Anthropic Messages API (model set by `LLM_MODEL`) |
-| Extensions built, if any | Installable PWA (D8) |
+| Extensions built, if any | Installable PWA (D8); circuit breaker with live health panel and fault injection (D10) |
 
 ## Decisions
 
 ### D1. Build in Elixir rather than Rust
-
 - **When:** day 1
 - **Area:** architecture
 - **Context:** my distance is "far", so the allowed stacks are Rust and Elixir. Neither was installed and I know neither well. Under two days remain.
@@ -56,7 +55,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D2. Phoenix LiveView with SQLite, one app, no separate API
-
 - **When:** day 1
 - **Area:** architecture, data
 - **Context:** the five capabilities must be shown on screen, and the README must explain how to run the service locally.
@@ -68,7 +66,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D3. Keep the skill graph in memory, not in a database table
-
 - **When:** day 1
 - **Area:** data, architecture
 - **Context:** gap analysis and path ordering walk the graph (ancestors, siblings) on every recalculation. The graph is read-only and has 100 nodes.
@@ -80,7 +77,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D4. Derive the gap from the graph, and keep the person's edits separate from suggestions
-
 - **When:** day 1
 - **Area:** data, domain logic
 - **Context:** the gap must start from the skill graph, and the person must be able to add and remove skills. A goal can be a role, a project or a stack, written as free text, and it changes over time.
@@ -92,7 +88,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D5. Order the path topologically, foundations first, then quick wins
-
 - **When:** day 1
 - **Area:** domain logic
 - **Context:** the missing skills must become an ordered path. The graph only says which skill depends on which; it has no notion of cost.
@@ -104,7 +99,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D6. A step is done when the profile says so; path changes keep done steps and are logged
-
 - **When:** day 1
 - **Area:** domain logic, data
 - **Context:** progress must say when a step is done, what comes next, and what happens when the path changes (new goal, edited gap, updated profile).
@@ -116,7 +110,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D7. The agent proposes, the graph checks, and every call has a graph fallback
-
 - **When:** day 2
 - **Area:** agent feature, error handling
 - **Context:** the agent feature is judged on how it behaves when the LLM fails. It must never block the page or leave a feature without a result.
@@ -128,7 +121,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D8. Ship the app as an installable PWA, not a native app
-
 - **When:** day 2
 - **Area:** delivery, UI
 - **Context:** the app should be usable on a phone and installable, but the assigned stack is Elixir: a Swift, Kotlin, React Native or Flutter client would leave it.
@@ -140,7 +132,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D9. "Prove it": the agent checks a step before it counts as done
-
 - **When:** day 2
 - **Area:** agent feature, domain logic
 - **Context:** "Mark as done" was self-reported, and the agent only summarised steps. Progress should mean something, and the agent should do work the graph cannot.
@@ -152,7 +143,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D10. A circuit breaker around the agent, with a live health panel and fault injection
-
 - **When:** day 2
 - **Area:** agent feature, architecture
 - **Context:** every feature already fell back to the graph when a call failed, but each call still waited for its own failure. With the API down, every click paid a full timeout. The fallback was also invisible unless it happened.
@@ -164,7 +154,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D11. Draw the path as a metro map, laid out in pure Elixir
-
 - **When:** day 2
 - **Area:** UI
 - **Context:** the path was a long list. It did not show at a glance how far along the person is or what comes next.
@@ -176,7 +165,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D12. Organise the person page around the journey, in tabs
-
 - **When:** day 2
 - **Area:** UI
 - **Context:** the person page had grown to one 4,500 px scroll: profile forms first, the next step and "Prove it" at the very bottom, the same skills listed twice (gap and path), and three identical buttons on every step.
@@ -188,7 +176,6 @@ The first command should list the commits for that decision. The second should s
 - **Looking back:**
 
 ### D13. "Coach me" writes a lesson, not a summary
-
 - **When:** day 2
 - **Area:** agent feature
 - **Context:** "Coach me" answered in two sentences and a few actions. Nobody could learn anything from it.
@@ -196,7 +183,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** the agent writes a structured lesson: overview, what carries over from the person's skills, three to five key ideas each with an explanation and an example (runnable code for programming skills), a walkthrough, common mistakes, a practice task, next actions, free references by title, and when the step is done. A lesson without its core (overview, two key ideas, an exercise, a finish line) is rejected and the graph version is shown. Lessons get 8,000 output tokens and 90 s (`timeout_ms` on the request) instead of the 30 s default.
 - **Why:** structure lets the page show code as code and keep every section in its place, and lets the app reject a thin answer. The first real call took 29 s, just under the old timeout, so the longer limit is needed. No links, because the model cannot check them. Trade-off: the lesson is not stored, so reopening it costs another call.
 - **Agent's role:** the agent wrote the prompt, schema, validation and view, then ran one real call to check length, timing and rendering.
-- **Commits:**
+- **Commits:** `380f066`
 - **Looking back:**
 
 ## Anything else
