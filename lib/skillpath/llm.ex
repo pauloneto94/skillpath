@@ -69,17 +69,13 @@ defmodule Skillpath.LLM do
     {label, opts} = Keyword.pop(opts, :label, "Agent call")
 
     :telemetry.span(@event, %{label: label}, fn ->
-      result =
-        guarded(guard, label, fn fault ->
-          case fault do
-            nil -> call(adapter, request, opts)
-            reason -> inject(reason)
-          end
-        end)
-
+      result = guarded(guard, label, &run(&1, adapter, request, opts))
       {result, Map.merge(%{label: label}, outcome(result))}
     end)
   end
+
+  defp run(nil, adapter, request, opts), do: call(adapter, request, opts)
+  defp run(fault, _adapter, _request, _opts), do: inject(fault)
 
   @doc "The `:telemetry` event prefix of an LLM call."
   @spec telemetry_event() :: [atom()]
