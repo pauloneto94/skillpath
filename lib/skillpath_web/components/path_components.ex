@@ -59,6 +59,11 @@ defmodule SkillpathWeb.PathComponents do
       />
       <section :if={@goal && !@no_targets} id="path" class="flex flex-col gap-5">
         <.proof_card proof={@proof} />
+        <.agent_status
+          :if={@agent_skills == :loading}
+          id="journey-agent-skills"
+          status={@agent_skills}
+        />
         <.progress_card path={@path} />
         <.path_map :if={@path.done != [] or @path.open != []} path={@path} goal={@goal} />
 

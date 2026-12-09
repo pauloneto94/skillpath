@@ -20,6 +20,8 @@ defmodule SkillpathWeb.UserLive do
   alias Skillpath.Coach.{Challenge, Guidance, Verdict}
   alias Skillpath.Goals
   alias Skillpath.Goals.{Goal, GoalSkill}
+  alias Skillpath.Graph
+  alias Skillpath.LLM
   alias Skillpath.LLM.Guard
   alias Skillpath.Paths
   alias Skillpath.Paths.PathStep
@@ -183,7 +185,7 @@ defmodule SkillpathWeb.UserLive do
 
         {:noreply,
          socket
-         |> put_flash(:info, "Goal saved: #{found} found for it")
+         |> put_flash(:info, "Goal saved: #{found} found in the graph. Asking the AI for more...")
          |> ask_agent_for_skills()
          |> push_patch(to: tab_path(socket.assigns.user, "journey"))}
 
@@ -316,19 +318,28 @@ defmodule SkillpathWeb.UserLive do
   @impl true
   def handle_async(:agent_skills, {:ok, {asked, {:ok, suggestions, source}}}, socket) do
     # An answer for a goal that has changed since it was asked is stale.
+    before = socket.assigns.target_ids
+
     with true <- same_goal?(asked, socket.assigns.goal),
          {:ok, goal} <- Goals.apply_suggestions(socket.assigns.goal, suggestions) do
-      {:noreply,
-       socket
-       |> assign(goal: goal, agent_skills: source)
-       |> sync_path(:agent_suggested)}
+      socket =
+        socket
+        |> assign(goal: goal, agent_skills: source)
+        |> sync_path(:agent_suggested)
+
+      {:noreply, put_flash(socket, :info, agent_result_message(source, before, socket))}
     else
       _stale_or_failed -> {:noreply, socket}
     end
   end
 
   def handle_async(:agent_skills, {:exit, _reason}, socket) do
-    {:noreply, assign(socket, :agent_skills, {:fallback, :crashed})}
+    source = {:fallback, :crashed}
+
+    {:noreply,
+     socket
+     |> assign(:agent_skills, source)
+     |> put_flash(:info, agent_result_message(source, [], socket))}
   end
 
   def handle_async({:guidance, skill_id}, {:ok, {:ok, guidance, :agent}}, socket) do
@@ -415,6 +426,26 @@ defmodule SkillpathWeb.UserLive do
   end
 
   defp ask_agent_for_skills(socket), do: socket
+
+  # One line saying what the agent's answer changed, so a path that
+  # grows a few seconds after saving the goal does not come as a surprise.
+  defp agent_result_message(:agent, before, socket) do
+    case socket.assigns.target_ids -- before do
+      [] -> "The AI checked your goal and found no new skills."
+      added -> "The AI added #{quantity(length(added), "skill")} to your goal: #{names(added)}."
+    end
+  end
+
+  defp agent_result_message({:fallback, reason}, _before, _socket) do
+    "The AI could not answer (#{LLM.describe_error(reason)}), so the skills come from the graph."
+  end
+
+  defp names(ids) do
+    case Graph.names(ids) do
+      names when length(names) <= 3 -> Enum.join(names, ", ")
+      [a, b, c | rest] -> "#{a}, #{b}, #{c} and #{length(rest)} more"
+    end
+  end
 
   defp same_goal?(%Goal{id: id, title: title, description: text}, %Goal{
          id: id,

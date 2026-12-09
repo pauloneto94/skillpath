@@ -328,6 +328,7 @@ defmodule SkillpathWeb.UserLiveTest do
       assert has_element?(view, "#gap-#{@react}", "Next.js builds on React")
       assert has_element?(view, "#gap-#{@next}")
       assert has_element?(view, "#revisions", "AI suggestions applied")
+      assert has_element?(view, "#flash-info", "The AI added 1 skill to your goal: React.js")
     end
 
     test "falls back to the graph result and offers a retry", %{conn: conn, user: user} do
@@ -338,6 +339,7 @@ defmodule SkillpathWeb.UserLiveTest do
 
       assert has_element?(view, "#agent-skills[data-source=fallback]", "AI unavailable")
       assert has_element?(view, "#agent-skills-reason", "timed out")
+      assert has_element?(view, "#flash-info", "The AI could not answer")
       assert has_element?(view, "#gap-#{@next}")
 
       agent_answers({:ok, %{"skills" => [%{"skill_id" => @react, "target_level" => 3}]}})
