@@ -170,8 +170,16 @@ defmodule SkillpathWeb.CheckComponents do
     <div
       id="proof"
       data-skill={@skill_id}
-      class="animate-[pop-in_0.4s_ease-out] space-y-3 rounded-xl border border-success/40 bg-success/5 p-5"
+      phx-hook=".ScrollIntoView"
+      class="animate-[pop-in_0.4s_ease-out] scroll-mt-24 space-y-3 rounded-xl border border-success/40 bg-success/5 p-5"
     >
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".ScrollIntoView">
+        export default {
+          mounted() {
+            this.el.scrollIntoView({behavior: "smooth", block: "start"})
+          }
+        }
+      </script>
       <div class="flex items-start justify-between gap-3">
         <p class="text-lg font-semibold">
           <.icon name="hero-trophy" class="size-5 text-success" /> {skill_name(@skill_id)} proven
