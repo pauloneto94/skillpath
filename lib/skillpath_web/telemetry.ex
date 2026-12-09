@@ -75,6 +75,17 @@ defmodule SkillpathWeb.Telemetry do
           "The time the connection spent waiting before being checked out for the query"
       ),
 
+      # Agent (LLM) metrics: one span per call, see Skillpath.LLM.complete/2
+      summary("skillpath.llm.call.stop.duration",
+        tags: [:label, :outcome],
+        unit: {:native, :millisecond},
+        description: "Time per LLM call, by feature and outcome"
+      ),
+      counter("skillpath.llm.call.stop.duration",
+        tags: [:label, :outcome, :reason],
+        description: "LLM calls, by feature, outcome and failure reason"
+      ),
+
       # VM Metrics
       summary("vm.memory.total", unit: {:byte, :kilobyte}),
       summary("vm.total_run_queue_lengths.total"),

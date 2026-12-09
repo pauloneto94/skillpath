@@ -89,6 +89,42 @@ defmodule Skillpath.LLM.GuardTest do
   defp call_with(guard, respond),
     do: LLM.complete(@request, guard: guard, adapter: Fake, respond: respond)
 
+  test "every call is a telemetry span with its outcome and reason", %{guard: guard} do
+    ref = :telemetry_test.attach_event_handlers(self(), [LLM.telemetry_event() ++ [:stop]])
+    on_exit(fn -> :telemetry.detach(ref) end)
+    label = "Telemetry #{System.unique_integer([:positive])}"
+
+    request = fn answer ->
+      LLM.complete(@request,
+        guard: guard,
+        adapter: Fake,
+        label: label,
+        respond: fn _ -> answer end
+      )
+    end
+
+    request.({:ok, %{}})
+
+    assert_receive {[:skillpath, :llm, :call, :stop], ^ref, %{duration: duration},
+                    %{label: ^label, outcome: :ok, reason: nil}}
+
+    assert is_integer(duration)
+
+    request.({:error, {:http_error, 404}})
+
+    assert_receive {_event, ^ref, _measurements,
+                    %{label: ^label, outcome: :error, reason: :http_error}}
+
+    request.({:error, :timeout})
+    assert_receive {_event, ^ref, _measurements, %{label: ^label, reason: :timeout}}
+
+    # A 404 does not count toward the breaker; two timeouts open it, and
+    # the call it skips is reported too.
+    request.({:error, :timeout})
+    request.({:ok, %{}})
+    assert_receive {_event, ^ref, _measurements, %{label: ^label, reason: :circuit_open}}
+  end
+
   test "fault names come from a fixed list" do
     assert Guard.fault_named("timeout") == {:ok, :timeout}
     assert Guard.fault_named("none") == {:ok, nil}

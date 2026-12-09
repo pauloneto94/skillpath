@@ -123,3 +123,9 @@ mix precommit   # compile with warnings as errors, format, credo --strict, tests
 ```
 
 The HTTP failure cases are tested against `Req.Test` stubs, and the validation and fallback logic against the fake adapter. No test calls the real API.
+
+Property tests (`test/skillpath/properties_test.exs`, with StreamData) generate skill graphs, profiles and goals, and check the rules the examples cannot cover: prerequisites always come first, every unmet target is in the path exactly once, step numbers are in order, ancestors stay finite even with a parent loop in the data, and the graph's grade never passes a step whatever the answer.
+
+### Observability
+
+Every agent call is a `:telemetry` span, `[:skillpath, :llm, :call]`, tagged with the feature (`label`), the `outcome` and the failure `reason`. In development, LiveDashboard at `/dev/dashboard` → Metrics → skillpath shows the time per call and the count of calls by reason, next to Phoenix, Ecto and VM metrics.

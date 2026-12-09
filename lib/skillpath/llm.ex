@@ -45,6 +45,8 @@ defmodule Skillpath.LLM do
           | :crashed
           | :circuit_open
 
+  @event [:skillpath, :llm, :call]
+
   @callback complete(request(), keyword()) :: {:ok, map()} | {:error, error()}
 
   @doc """
@@ -53,6 +55,12 @@ defmodule Skillpath.LLM do
 
   Options: `:adapter`, `:guard`, and `:label` (how the call shows in the
   guard's log); the rest go to the adapter.
+
+  Every call is a `:telemetry` span, `[:skillpath, :llm, :call]`. The
+  `:stop` event carries the duration and, in its metadata, the `label`,
+  the `outcome` (`:ok` or `:error`) and a `reason` with few values
+  (`:timeout`, `:circuit_open`, `:http_error`...), so it can be a metric
+  tag. `SkillpathWeb.Telemetry` turns it into LiveDashboard metrics.
   """
   @spec complete(request(), keyword()) :: {:ok, map()} | {:error, error()}
   def complete(request, opts \\ []) do
@@ -60,13 +68,26 @@ defmodule Skillpath.LLM do
     {guard, opts} = Keyword.pop_lazy(opts, :guard, &guard/0)
     {label, opts} = Keyword.pop(opts, :label, "Agent call")
 
-    guarded(guard, label, fn fault ->
-      case fault do
-        nil -> call(adapter, request, opts)
-        reason -> inject(reason)
-      end
+    :telemetry.span(@event, %{label: label}, fn ->
+      result =
+        guarded(guard, label, fn fault ->
+          case fault do
+            nil -> call(adapter, request, opts)
+            reason -> inject(reason)
+          end
+        end)
+
+      {result, Map.merge(%{label: label}, outcome(result))}
     end)
   end
+
+  @doc "The `:telemetry` event prefix of an LLM call."
+  @spec telemetry_event() :: [atom()]
+  def telemetry_event, do: @event
+
+  defp outcome({:ok, _answer}), do: %{outcome: :ok, reason: nil}
+  defp outcome({:error, {kind, _detail}}), do: %{outcome: :error, reason: kind}
+  defp outcome({:error, reason}), do: %{outcome: :error, reason: reason}
 
   @doc "The fault named by `LLM_SIMULATE_FAILURE`, or nil."
   @spec parse_fault(String.t() | nil) :: Guard.fault() | nil
