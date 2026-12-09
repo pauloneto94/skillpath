@@ -9,11 +9,29 @@ defmodule SkillpathWeb.GoalComponents do
   import SkillpathWeb.CoreComponents, only: [button: 1, icon: 1, input: 1]
   import SkillpathWeb.SkillComponents
 
-  alias Skillpath.Goals.Catalog
+  alias Skillpath.Goals
+  alias Skillpath.Goals.Goal
   alias Skillpath.LLM
   alias Skillpath.Paths.GapItem
 
   @kind_labels %{role: "Role", project: "Project", stack: "New stack"}
+
+  @title_placeholders %{
+    role: "Pick a role, e.g. DevOps engineer",
+    project: "What you want to build, e.g. a Next.js app on AWS",
+    stack: "The stack to learn, e.g. Elixir or Kubernetes"
+  }
+
+  # The kind in the form is an atom from the goal, or a string from a
+  # change event before it is saved.
+  defp kind(form) do
+    case form[:kind].value do
+      kind when is_atom(kind) and not is_nil(kind) -> kind
+      text -> Enum.find(Goal.kinds(), :role, &(Atom.to_string(&1) == text))
+    end
+  end
+
+  defp title_placeholder(kind), do: Map.fetch!(@title_placeholders, kind)
 
   @doc "Select options for the goal kind."
   def kind_options, do: Enum.map([:role, :project, :stack], &{@kind_labels[&1], &1})
@@ -193,6 +211,7 @@ defmodule SkillpathWeb.GoalComponents do
           :if={@goal_form}
           for={@goal_form}
           id="goal-form"
+          phx-change="change_goal"
           phx-submit="save_goal"
           class="grid gap-x-4 rounded-xl border border-base-300 bg-base-100 p-5 sm:grid-cols-[12rem_1fr]"
         >
@@ -200,17 +219,19 @@ defmodule SkillpathWeb.GoalComponents do
           <.input
             field={@goal_form[:title]}
             label="Goal"
-            placeholder="DevOps engineer, a Next.js shop, learn Go..."
-            list="role-names"
+            placeholder={title_placeholder(kind(@goal_form))}
+            list="goal-titles"
+            phx-debounce="400"
             required
           />
-          <datalist id="role-names">
-            <option :for={name <- Catalog.names()} value={name} />
+          <datalist id="goal-titles">
+            <option :for={title <- Goals.title_suggestions(kind(@goal_form))} value={title} />
           </datalist>
           <div class="sm:col-span-2">
             <.input
               field={@goal_form[:description]}
               type="textarea"
+              phx-debounce="blur"
               label="Describe it in your own words (optional)"
               placeholder="What you want to build or where you want to work, and anything you already know you need."
             />

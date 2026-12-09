@@ -11,7 +11,7 @@ defmodule Skillpath.Goals do
   import Ecto.Query
 
   alias Ecto.Multi
-  alias Skillpath.Goals.{Goal, GoalSkill, Suggestions}
+  alias Skillpath.Goals.{Catalog, Goal, GoalSkill, Suggestions}
   alias Skillpath.Graph
   alias Skillpath.Profiles.User
   alias Skillpath.Repo
@@ -33,6 +33,24 @@ defmodule Skillpath.Goals do
     |> Repo.all()
     |> Map.new(&{&1.user_id, &1})
   end
+
+  @project_examples [
+    "Ship a Next.js app on AWS",
+    "Build a REST API with Django",
+    "Build a mobile app with Flutter and Firebase",
+    "Automate deployments with Docker and Kubernetes",
+    "Build a RAG chatbot with LangChain"
+  ]
+
+  @doc """
+  Example titles for each kind of goal, for the goal form: role names
+  from the catalog, skill names from the graph for a new stack, and a
+  few sample projects.
+  """
+  @spec title_suggestions(Goal.kind() | nil) :: [String.t()]
+  def title_suggestions(:stack), do: Enum.map(Graph.all(), & &1.name)
+  def title_suggestions(:project), do: @project_examples
+  def title_suggestions(_role), do: Catalog.names()
 
   @spec change_goal(Goal.t(), map()) :: Ecto.Changeset.t()
   def change_goal(%Goal{} = goal, attrs \\ %{}), do: Goal.changeset(goal, attrs)

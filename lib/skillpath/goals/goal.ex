@@ -14,6 +14,8 @@ defmodule Skillpath.Goals.Goal do
 
   @kinds ~w(role project stack)a
 
+  @type kind :: :role | :project | :stack
+
   schema "goals" do
     field :kind, Ecto.Enum, values: @kinds
     field :title, :string
@@ -25,7 +27,7 @@ defmodule Skillpath.Goals.Goal do
     timestamps(type: :utc_datetime)
   end
 
-  @spec kinds() :: [atom()]
+  @spec kinds() :: [kind()]
   def kinds, do: @kinds
 
   @doc false

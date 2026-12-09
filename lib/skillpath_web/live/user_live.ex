@@ -154,6 +154,13 @@ defmodule SkillpathWeb.UserLive do
     {:noreply, assign_goal_form(socket, socket.assigns.goal || %Goal{kind: :role})}
   end
 
+  # Only the kind changes what the form shows (title suggestions), so
+  # nothing is validated or saved until submit.
+  def handle_event("change_goal", %{"goal" => params}, socket) do
+    form = (socket.assigns.goal || %Goal{}) |> Goals.change_goal(params) |> to_form()
+    {:noreply, assign(socket, :goal_form, form)}
+  end
+
   def handle_event("cancel_goal", _params, socket) do
     {:noreply, assign(socket, :goal_form, nil)}
   end

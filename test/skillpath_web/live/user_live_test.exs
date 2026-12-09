@@ -267,6 +267,19 @@ defmodule SkillpathWeb.UserLiveTest do
     end
   end
 
+  test "the goal form suggests titles for the chosen kind", %{conn: conn} = ctx do
+    {:ok, view, _html} = live(conn, ~p"/users/#{ctx.user}")
+    view |> element("#set-goal") |> render_click()
+
+    view |> form("#goal-form", goal: %{kind: "role"}) |> render_change()
+    assert has_element?(view, "#goal-titles option[value='DevOps engineer']")
+    refute has_element?(view, "#goal-titles option[value='Golang']")
+
+    view |> form("#goal-form", goal: %{kind: "stack"}) |> render_change()
+    assert has_element?(view, "#goal-titles option[value='Golang']")
+    assert has_element?(view, "#goal_title[placeholder*='stack']")
+  end
+
   describe "agent feature" do
     @react 9
 

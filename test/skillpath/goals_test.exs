@@ -48,6 +48,15 @@ defmodule Skillpath.GoalsTest do
     end
   end
 
+  describe "title_suggestions/1" do
+    test "depends on the kind of goal" do
+      assert "DevOps engineer" in Goals.title_suggestions(:role)
+      assert "Golang" in Goals.title_suggestions(:stack)
+      refute "Golang" in Goals.title_suggestions(:role)
+      assert [_ | _] = Goals.title_suggestions(:project)
+    end
+  end
+
   describe "set_goal/2" do
     setup do
       %{user: user_fixture()}
