@@ -601,6 +601,8 @@ defmodule SkillpathWeb.UserLive do
         user={@user}
         goal={@goal}
         path={@path}
+        no_targets={@target_ids == []}
+        agent_skills={@agent_skills}
         proof={@proof}
         steps={@streams.steps}
         guidance={@guidance}
@@ -623,6 +625,7 @@ defmodule SkillpathWeb.UserLive do
         gap={@streams.gap}
         gap_count={@gap_count}
         covered={@covered}
+        no_targets={@target_ids == []}
         excluded_ids={@excluded_ids}
         skill_options={@goal_skill_options}
         agent_skills={@agent_skills}

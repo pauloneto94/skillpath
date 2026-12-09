@@ -122,6 +122,8 @@ defmodule SkillpathWeb.GoalComponents do
     """
   end
 
+  attr :id, :string, default: "agent-skills", doc: "DOM id; inner ids get it as a prefix"
+
   attr :status, :any,
     required: true,
     doc: "`:graph`, `:loading`, `:agent` or `{:fallback, reason}`"
@@ -131,9 +133,11 @@ defmodule SkillpathWeb.GoalComponents do
   agent was not asked or could not answer. Offers to ask (again).
   """
   def agent_status(assigns) do
+    assigns = assign(assigns, :ask_id, ask_id(assigns.id))
+
     ~H"""
     <div
-      id="agent-skills"
+      id={@id}
       data-source={source_attr(@status)}
       role="status"
       aria-live="polite"
@@ -148,21 +152,21 @@ defmodule SkillpathWeb.GoalComponents do
             <.icon name="hero-sparkles" class="size-3" /> AI suggestion
           </span>
           <span class="text-base-content/70">Checked against the skill graph.</span>
-          <.ask_button id="ask-agent" event="ask_agent" label="Ask again" />
+          <.ask_button id={@ask_id} event="ask_agent" label="Ask again" />
         <% :graph -> %>
           <span class="badge badge-ghost gap-1">
             <.icon name="hero-share" class="size-3" /> Graph-based result
           </span>
-          <.ask_button id="ask-agent" event="ask_agent" label="Suggest with AI" />
+          <.ask_button id={@ask_id} event="ask_agent" label="Suggest with AI" />
         <% {:fallback, reason} -> %>
           <span class="badge badge-warning badge-soft gap-1">
             <.icon name="hero-exclamation-triangle" class="size-3" />
             AI unavailable — graph-based result
           </span>
-          <span id="agent-skills-reason" class="text-base-content/60">
+          <span id={"#{@id}-reason"} class="text-base-content/60">
             {LLM.describe_error(reason)}.
           </span>
-          <.ask_button id="ask-agent" event="ask_agent" label="Retry with AI" />
+          <.ask_button id={@ask_id} event="ask_agent" label="Retry with AI" />
       <% end %>
     </div>
     """
@@ -174,6 +178,7 @@ defmodule SkillpathWeb.GoalComponents do
   attr :gap, :any, required: true, doc: "the stream of gap items"
   attr :gap_count, :integer, required: true
   attr :covered, :list, required: true
+  attr :no_targets, :boolean, required: true, doc: "the goal requires no skill yet"
   attr :excluded_ids, :list, required: true
   attr :skill_options, :list, required: true, doc: "skills that can still be added"
   attr :agent_skills, :any, required: true, doc: "see `agent_status/1`"
@@ -274,7 +279,12 @@ defmodule SkillpathWeb.GoalComponents do
             class="divide-y divide-base-300 rounded-xl border border-base-300 bg-base-100"
           >
             <li id="gap-empty" class="hidden only:block p-6 text-center text-base-content/60">
-              Nothing missing. Your profile already covers this goal.
+              <%= if @no_targets do %>
+                No skills found for this goal yet. Ask the agent above, or add the skills
+                you need here.
+              <% else %>
+                Nothing missing. Your profile already covers this goal.
+              <% end %>
             </li>
             <.gap_row :for={{id, item} <- @gap} id={id} item={item} />
           </ul>
@@ -338,4 +348,8 @@ defmodule SkillpathWeb.GoalComponents do
   defp source_label(:agent), do: "AI"
   defp source_label(:manual), do: "Added by you"
   defp source_label(:prerequisite), do: "Prerequisite"
+
+  # The goal tab keeps the plain ids its tests and links rely on.
+  defp ask_id("agent-skills"), do: "ask-agent"
+  defp ask_id(id), do: "#{id}-ask"
 end

@@ -8,6 +8,7 @@ defmodule SkillpathWeb.PathComponents do
 
   import SkillpathWeb.CheckComponents, only: [proof_card: 1, step_check: 1]
   import SkillpathWeb.CoreComponents, only: [icon: 1]
+  import SkillpathWeb.GoalComponents, only: [agent_status: 1]
   import SkillpathWeb.LessonComponents, only: [step_guidance: 1]
   import SkillpathWeb.MapComponents, only: [path_map: 1]
   import SkillpathWeb.ProfileComponents, only: [tab_path: 2]
@@ -19,6 +20,8 @@ defmodule SkillpathWeb.PathComponents do
   attr :user, :map, required: true
   attr :goal, :any, required: true, doc: "the goal, or nil"
   attr :path, :map, required: true
+  attr :no_targets, :boolean, required: true, doc: "the goal requires no skill yet"
+  attr :agent_skills, :any, required: true, doc: "the agent status, see `agent_status/1`"
   attr :proof, :any, required: true, doc: "the step just proven, see `proof_card/1`"
   attr :steps, :any, required: true, doc: "the stream of open steps"
   attr :guidance, :map, required: true, doc: "lesson state by skill id"
@@ -48,7 +51,13 @@ defmodule SkillpathWeb.PathComponents do
           <.icon name="hero-flag" class="size-4" /> Set a goal
         </.link>
       </div>
-      <section :if={@goal} id="path" class="flex flex-col gap-5">
+      <.no_skills_found
+        :if={@goal && @no_targets}
+        user={@user}
+        goal={@goal}
+        agent_skills={@agent_skills}
+      />
+      <section :if={@goal && !@no_targets} id="path" class="flex flex-col gap-5">
         <.proof_card proof={@proof} />
         <.progress_card path={@path} />
         <.path_map :if={@path.done != [] or @path.open != []} path={@path} goal={@goal} />
@@ -90,6 +99,38 @@ defmodule SkillpathWeb.PathComponents do
           <.revision_log revisions={@path.revisions} retired={@path.retired} />
         </div>
       </section>
+    </div>
+    """
+  end
+
+  attr :user, :map, required: true
+  attr :goal, :map, required: true
+  attr :agent_skills, :any, required: true
+
+  # A goal that names no known role or skill has nothing to learn yet;
+  # that is not the same as a goal the profile already covers.
+  defp no_skills_found(assigns) do
+    ~H"""
+    <div
+      id="journey-no-skills"
+      class="space-y-4 rounded-2xl border border-dashed border-base-300 bg-base-100/50 p-10 text-center"
+    >
+      <span class="mx-auto grid size-14 place-items-center rounded-2xl bg-warning/10 text-warning">
+        <.icon name="hero-magnifying-glass" class="size-7" />
+      </span>
+      <div class="space-y-1">
+        <h2 class="text-xl font-semibold">No skills found for this goal yet</h2>
+        <p class="mx-auto max-w-xl text-base-content/70">
+          "{@goal.title}" does not name a role or a skill Skillpath knows. Ask the agent to map it,
+          name a role or skill in the goal, or add the skills you need by hand.
+        </p>
+      </div>
+      <div class="mx-auto max-w-xl text-left">
+        <.agent_status id="journey-agent-skills" status={@agent_skills} />
+      </div>
+      <.link patch={tab_path(@user, "goal")} class="btn">
+        <.icon name="hero-flag" class="size-4" /> Edit the goal or add skills
+      </.link>
     </div>
     """
   end

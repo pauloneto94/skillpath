@@ -267,6 +267,18 @@ defmodule SkillpathWeb.UserLiveTest do
     end
   end
 
+  test "a goal that names no known skill is not shown as reached", %{conn: conn} = ctx do
+    {:ok, _goal} = Goals.set_goal(ctx.user, %{kind: :role, title: "Something new"})
+    {:ok, view, _html} = live(conn, ~p"/users/#{ctx.user}")
+
+    assert has_element?(view, "#journey-no-skills")
+    refute has_element?(view, "#progress")
+    refute render(view) =~ "Goal reached"
+
+    {:ok, view, _html} = live(conn, ~p"/users/#{ctx.user}?tab=goal")
+    assert has_element?(view, "#gap-empty", "No skills found")
+  end
+
   test "the goal form suggests titles for the chosen kind", %{conn: conn} = ctx do
     {:ok, view, _html} = live(conn, ~p"/users/#{ctx.user}")
     view |> element("#set-goal") |> render_click()
