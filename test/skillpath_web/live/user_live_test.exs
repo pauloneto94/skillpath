@@ -278,6 +278,10 @@ defmodule SkillpathWeb.UserLiveTest do
     view |> form("#goal-form", goal: %{kind: "stack"}) |> render_change()
     assert has_element?(view, "#goal-titles option[value='Golang']")
     assert has_element?(view, "#goal_title[placeholder*='stack']")
+
+    view |> element("#goal-ideas button", "Kubernetes") |> render_click()
+    assert has_element?(view, "#goal_title[value='Kubernetes']")
+    assert has_element?(view, "#goal_kind option[value='stack'][selected]")
   end
 
   describe "agent feature" do

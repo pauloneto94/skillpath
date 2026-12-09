@@ -161,6 +161,16 @@ defmodule SkillpathWeb.UserLive do
     {:noreply, assign(socket, :goal_form, form)}
   end
 
+  def handle_event(
+        "pick_goal_title",
+        %{"title" => title},
+        %{assigns: %{goal_form: form}} = socket
+      )
+      when not is_nil(form) do
+    params = Map.put(form.params, "title", title)
+    handle_event("change_goal", %{"goal" => params}, socket)
+  end
+
   def handle_event("cancel_goal", _params, socket) do
     {:noreply, assign(socket, :goal_form, nil)}
   end

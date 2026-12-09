@@ -227,6 +227,18 @@ defmodule SkillpathWeb.GoalComponents do
           <datalist id="goal-titles">
             <option :for={title <- Goals.title_suggestions(kind(@goal_form))} value={title} />
           </datalist>
+          <div id="goal-ideas" class="flex flex-wrap items-center gap-2 sm:col-start-2 -mt-1 mb-3">
+            <span class="text-xs text-base-content/60">Ideas:</span>
+            <button
+              :for={title <- Goals.title_ideas(kind(@goal_form))}
+              type="button"
+              phx-click="pick_goal_title"
+              phx-value-title={title}
+              class="rounded-full border border-base-300 px-3 py-1 text-xs text-base-content/80 transition hover:border-primary hover:text-primary"
+            >
+              {title}
+            </button>
+          </div>
           <div class="sm:col-span-2">
             <.input
               field={@goal_form[:description]}

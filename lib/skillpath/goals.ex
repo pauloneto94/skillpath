@@ -42,6 +42,13 @@ defmodule Skillpath.Goals do
     "Build a RAG chatbot with LangChain"
   ]
 
+  @stack_examples ~w(TypeScript Python Golang React.js Next.js Docker Kubernetes Terraform)
+
+  @doc "A few titles to offer as one-click ideas for each kind of goal."
+  @spec title_ideas(Goal.kind() | nil) :: [String.t()]
+  def title_ideas(:stack), do: @stack_examples
+  def title_ideas(kind), do: title_suggestions(kind)
+
   @doc """
   Example titles for each kind of goal, for the goal form: role names
   from the catalog, skill names from the graph for a new stack, and a

@@ -153,3 +153,9 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
   from { opacity: 0; transform: translateY(0.5rem) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
+
+/* The goal title is free text with autocomplete: hide the arrow Chrome
+   draws for a datalist, so it does not look like a dropdown. */
+#goal_title::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
