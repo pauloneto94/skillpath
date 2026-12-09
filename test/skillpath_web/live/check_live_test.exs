@@ -68,8 +68,14 @@ defmodule SkillpathWeb.CheckLiveTest do
 
     prove_answer(view, @javascript)
 
-    assert has_element?(view, "#proof [data-source=agent]", "AI grade")
+    # The grade opens inside the finished step's own card.
+    assert has_element?(view, "#done-details-#{@javascript}[open] #proof [data-source=agent]")
     assert has_element?(view, "#proven-#{@javascript}", "Proven 86")
+
+    # Once closed, the stored check can still be opened from the card.
+    view |> element("#proof button[phx-click=dismiss_proof]") |> render_click()
+    refute has_element?(view, "#proof")
+    assert has_element?(view, "#stored-check-#{@javascript}", "Clear and concrete.")
     assert has_element?(view, "#step-#{@node}", "Next up")
     assert has_element?(view, "#revisions", "Step proven in a check")
 

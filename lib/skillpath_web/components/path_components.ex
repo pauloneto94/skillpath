@@ -6,7 +6,7 @@ defmodule SkillpathWeb.PathComponents do
 
   use Phoenix.Component
 
-  import SkillpathWeb.CheckComponents, only: [proof_card: 1, step_check: 1]
+  import SkillpathWeb.CheckComponents, only: [proof_card: 1, step_check: 1, stored_check: 1]
   import SkillpathWeb.CoreComponents, only: [icon: 1]
   import SkillpathWeb.GoalComponents, only: [agent_status: 1]
   import SkillpathWeb.LessonComponents, only: [step_guidance: 1]
@@ -58,7 +58,6 @@ defmodule SkillpathWeb.PathComponents do
         agent_skills={@agent_skills}
       />
       <section :if={@goal && !@no_targets} id="path" class="flex flex-col gap-5">
-        <.proof_card proof={@proof} />
         <.agent_status
           :if={@agent_skills == :loading}
           id="journey-agent-skills"
@@ -96,6 +95,7 @@ defmodule SkillpathWeb.PathComponents do
                   :for={step <- @path.done}
                   step={step}
                   check={@last_checks[step.skill_id]}
+                  proof={@proof}
                 />
               </ol>
             </div>
@@ -347,36 +347,71 @@ defmodule SkillpathWeb.PathComponents do
 
   attr :step, :map, required: true
   attr :check, :any, default: nil, doc: "the latest stored check of this step"
+  attr :proof, :any, default: nil, doc: "the step just proven, see `proof_card/1`"
 
-  @doc "A finished step, shown above the open ones."
+  @doc """
+  A finished step. A proven step opens to show its score; the step just
+  proven opens by itself with the full grade.
+  """
   def done_step(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :just_proven?,
+        match?({id, _, _, _} when id == assigns.step.skill_id, assigns.proof)
+      )
+
     ~H"""
-    <li id={"done-#{@step.skill_id}"} class="flex items-center gap-4">
-      <span class="grid size-9 shrink-0 place-items-center rounded-full bg-success text-success-content">
+    <li id={"done-#{@step.skill_id}"} class="flex items-start gap-4">
+      <span class="mt-1 grid size-9 shrink-0 place-items-center rounded-full bg-success text-success-content">
         <.icon name="hero-check" class="size-5" />
       </span>
-      <div class="flex flex-1 items-center justify-between rounded-xl border border-base-300 bg-base-100/60 px-4 py-2">
-        <p class="font-medium text-base-content/70 line-through decoration-base-content/30">
-          {skill_name(@step.skill_id)}
-        </p>
-        <div class="flex items-center gap-2">
-          <span
-            :if={@check && @check.outcome == :passed}
-            id={"proven-#{@step.skill_id}"}
-            class={[
-              "badge badge-sm gap-1",
-              if(@check.graded_by == :agent,
-                do: "badge-success badge-soft",
-                else: "badge-warning badge-soft"
-              )
-            ]}
-            title={if @check.graded_by == :agent, do: "Graded by the AI", else: "Graded by the graph"}
-          >
-            <.icon name="hero-academic-cap" class="size-3" /> Proven {@check.score}
-          </span>
-          <p class="text-xs text-base-content/60">Reached {level_label(@step.to_level)}</p>
+      <details
+        id={"done-details-#{@step.skill_id}"}
+        open={@just_proven?}
+        class="group flex-1 rounded-xl border border-base-300 bg-base-100/60"
+      >
+        <summary class={[
+          "flex items-center justify-between gap-2 px-4 py-2 [&::-webkit-details-marker]:hidden",
+          (@check || @just_proven?) && "cursor-pointer",
+          !(@check || @just_proven?) && "pointer-events-none"
+        ]}>
+          <p class="font-medium text-base-content/70 line-through decoration-base-content/30">
+            {skill_name(@step.skill_id)}
+          </p>
+          <div class="flex items-center gap-2">
+            <span
+              :if={@check && @check.outcome == :passed}
+              id={"proven-#{@step.skill_id}"}
+              class={[
+                "badge badge-sm gap-1",
+                if(@check.graded_by == :agent,
+                  do: "badge-success badge-soft",
+                  else: "badge-warning badge-soft"
+                )
+              ]}
+              title={
+                if @check.graded_by == :agent, do: "Graded by the AI", else: "Graded by the graph"
+              }
+            >
+              <.icon name="hero-academic-cap" class="size-3" /> Proven {@check.score}
+            </span>
+            <p class="text-xs text-base-content/60">Reached {level_label(@step.to_level)}</p>
+            <.icon
+              :if={@check || @just_proven?}
+              name="hero-chevron-down"
+              class="size-4 text-base-content/50 transition-transform group-open:rotate-180"
+            />
+          </div>
+        </summary>
+        <div class="px-4 pb-4">
+          <%= if @just_proven? do %>
+            <.proof_card proof={@proof} />
+          <% else %>
+            <.stored_check :if={@check} check={@check} />
+          <% end %>
         </div>
-      </div>
+      </details>
     </li>
     """
   end

@@ -198,6 +198,31 @@ defmodule SkillpathWeb.CheckComponents do
     """
   end
 
+  attr :check, :any, required: true, doc: "a stored `Skillpath.Paths.Check`"
+
+  @doc "The latest stored check of a step: the question, the score and who graded it."
+  def stored_check(assigns) do
+    ~H"""
+    <div id={"stored-check-#{@check.skill_id}"} class="space-y-3 pt-1">
+      <p class="text-sm text-base-content/70">{@check.question}</p>
+      <div class="flex items-start gap-4">
+        <.score_ring score={@check.score} outcome={@check.outcome} />
+        <div class="min-w-0 flex-1 space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class={["badge badge-sm", outcome_class(@check.outcome)]}>
+              {outcome_label(@check.outcome)}
+            </span>
+            <span class="text-xs text-base-content/60">
+              Graded by {grader_label(@check.graded_by)}
+            </span>
+          </div>
+          <p class="text-sm leading-relaxed">{@check.feedback}</p>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
   attr :verdict, Verdict, required: true
   attr :source, :any, required: true
 
