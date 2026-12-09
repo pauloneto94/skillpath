@@ -26,6 +26,9 @@ defmodule Skillpath.Coach.Challenge do
 
   @max_points 5
   @max_length 500
+  # A question sets up a scenario, so it gets more room than a key point;
+  # a cut question cannot be answered.
+  @max_question 1_500
 
   @doc "A challenge from the agent's decoded answer, for `step`."
   @spec from_answer(map(), map()) :: {:ok, t()} | {:error, :invalid_shape}
@@ -38,7 +41,7 @@ defmodule Skillpath.Coach.Challenge do
        %__MODULE__{
          skill_id: step.skill_id,
          level: step.to_level,
-         question: clip(question),
+         question: clip(question, @max_question),
          key_points: Enum.take(points, @max_points),
          hint: if(text?(answer["hint"]), do: clip(answer["hint"]))
        }}
@@ -88,5 +91,5 @@ defmodule Skillpath.Coach.Challenge do
   defp level_points(_level), do: ["trade-off", "maintain"]
 
   defp text?(value), do: is_binary(value) and String.trim(value) != ""
-  defp clip(text), do: text |> String.trim() |> String.slice(0, @max_length)
+  defp clip(text, max \\ @max_length), do: text |> String.trim() |> String.slice(0, max)
 end

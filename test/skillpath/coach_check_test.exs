@@ -40,6 +40,17 @@ defmodule Skillpath.CoachCheckTest do
       assert challenge.key_points == ["controlled inputs", "memoization"]
     end
 
+    test "keeps a long scenario question whole" do
+      question = String.duplicate("The search box fetches on every keystroke. ", 20) <> "Why?"
+      answer = {:ok, %{"question" => question, "key_points" => ["race", "debounce"]}}
+
+      assert {:ok, %Challenge{} = challenge, :agent} =
+               Coach.challenge(@step, %{}, answering(answer))
+
+      assert String.length(question) > 500
+      assert challenge.question == question
+    end
+
     test "falls back to a graph question when the answer is incomplete" do
       answer = {:ok, %{"question" => "Only one point?", "key_points" => ["one"]}}
 

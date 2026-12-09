@@ -278,7 +278,8 @@ defmodule Skillpath.Coach do
       system: """
       You write one short check for a step of a learning path.
       The person answers in plain text, in three to six sentences, without running code.
-      Ask about a realistic situation at the target level, not for a definition.
+      Ask about a realistic situation at the target level, not for a definition,
+      in at most five sentences, and end with what the person must explain.
       Give two to four key points a good answer covers; they are hidden until grading.
       Give a one-sentence hint that does not reveal the key points.
       """,
