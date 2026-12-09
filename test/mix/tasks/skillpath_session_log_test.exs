@@ -11,11 +11,12 @@ defmodule Mix.Tasks.Skillpath.SessionLogTest do
     text =
       "Ada Lovelace (ada@example.com) ran /Users/ada/code/app/mix.exs and " <>
         "/private/tmp/claude-501/x/y.txt in session local_6f1c2b9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f " <>
-        "with sk-ant-api03-abcDEF_123 and ANTHROPIC_API_KEY=abc123; then Ada left."
+        "with sk-ant-api03-abcDEF_123 and ANTHROPIC_API_KEY=abc123; then Ada left. " <>
+        ~s(Session: %{"_csrf_token" => "fakeSessionTok"} %{"_csrf_token" =&gt; "Zq9xY"})
 
     redacted = redact.(text)
 
-    for leak <- ["Ada", "example.com", "/Users/", "claude-501", "6f1c2b9e", "abcDEF", "abc123"] do
+    for leak <- ~w(Ada example.com /Users/ claude-501 6f1c2b9e abcDEF abc123 fakeSessionTok Zq9xY) do
       refute redacted =~ leak, "#{leak} leaked: #{redacted}"
     end
 

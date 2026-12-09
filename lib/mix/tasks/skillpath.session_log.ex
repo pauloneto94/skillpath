@@ -15,7 +15,7 @@ defmodule Mix.Tasks.Skillpath.SessionLog do
     * home-directory and temp paths (they carry the account name)
     * the account name and every `--name` given (repeatable)
     * UUIDs (session, account and organization ids)
-    * anything shaped like an API key or token
+    * anything shaped like an API key or token, and Phoenix session tokens
   """
 
   use Mix.Task
@@ -85,7 +85,9 @@ defmodule Mix.Tasks.Skillpath.SessionLog do
          "<id>"},
         {~r/\bsk-ant-[\w-]+/, "<api-key>"},
         {~r/\b(gh[pousr]_|xox[baprs]-)[\w-]{10,}/, "<token>"},
-        {~r/(API_KEY|TOKEN|SECRET)=(?!\.\.\.)[^\s"'`]+/, "\\1=<redacted>"}
+        {~r/(API_KEY|TOKEN|SECRET)=(?!\.\.\.)[^\s"'`]+/, "\\1=<redacted>"},
+        # Session tokens in Phoenix's debug logs, raw or HTML-escaped.
+        {~r/(_csrf_token"\s*(?:=>|=&gt;)\s*")(?!\[FILTERED\])[^"]+/, "\\1<redacted>"}
       ] ++ name_rules
 
     fn text ->
